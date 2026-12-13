@@ -143,6 +143,10 @@
     "recipe": "openpilot/selfdrive/pandad/SConscript",
     "required_tracked": true
   },
+  "openpilot/selfdrive/pandad/tests/test_flexray_box_rate": {
+    "recipe": "openpilot/selfdrive/pandad/SConscript",
+    "required_tracked": false
+  },
   "openpilot/selfdrive/pandad/tests/test_panda_debug": {
     "recipe": "openpilot/selfdrive/pandad/SConscript",
     "required_tracked": false
