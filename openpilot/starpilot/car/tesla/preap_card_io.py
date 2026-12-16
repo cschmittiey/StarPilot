@@ -116,6 +116,7 @@ PREIMPORT = (
   'openpilot.starpilot.car.toyota.aol',
   'openpilot.starpilot.car.toyota.security_key',
   'openpilot.starpilot.car.volkswagen.aol',
+  'openpilot.starpilot.car.volvo.dashboard',
   'openpilot.starpilot.conditional_mode.manual',
   'openpilot.starpilot.conditional_mode.status',
   'openpilot.starpilot.conditional_mode.ui_action',

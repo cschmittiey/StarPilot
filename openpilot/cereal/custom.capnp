@@ -229,6 +229,9 @@ struct StarPilotCarState @0xf35cc4560bbf6ec2 {
   toyotaRadarBrakeHold @42 :Bool;  # paired carState is in the brake-only Prius radar hold
   preapRadarStatus @43 :UInt8;  # Tesla pre-AP radar: 0 = leads available, 1 = points withheld, 2 = radar silent
   preapFollowDial @44 :UInt8;  # Tesla pre-AP cruise-stalk distance dial: 1..7, 0 = not reported
+  leftSignalLamp @45 :Bool; # ui-only blink state
+  rightSignalLamp @46 :Bool; # ui-only blink state
+  signalLampsValid @47 :Bool; # true if this car publishes lamp state; false blinks ui at default rate
 
   struct ToyotaCruise {
     version @0 :UInt16;

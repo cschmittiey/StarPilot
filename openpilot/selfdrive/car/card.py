@@ -1302,6 +1302,9 @@ class Car(VehicleKeepalive):
     elif brand == 'hyundai':
       from openpilot.starpilot.car.hyundai.dashboard import compose as hyundai_compose
       companion = hyundai_compose(self.CP, self.CI.CS, CS, companion, car_state_stamp=car_state_ns)
+    elif brand == 'volvo':
+      from openpilot.starpilot.car.volvo.dashboard import compose as volvo_compose
+      companion = volvo_compose(self.CP, self.CI.CS, CS, companion, car_state_stamp=car_state_ns)
     brake_lights = getattr(self.CI.CS, 'brake_lights', None)
     if type(brake_lights) is bool and CS.canValid and not CS.canTimeout:
       if companion is None:
