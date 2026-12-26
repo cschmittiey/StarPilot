@@ -93,8 +93,8 @@ BO_ 31 RADAR_INFO: 32 XXX
  SG_ NEW_SIGNAL_4 : 0|1@0+ (1,0) [0|1] "" XXX
  SG_ FORWARDED_BITS_2 : 15|1@0+ (1,0) [0|1] "" XXX
  SG_ FORWARDED_BITS_3 : 13|2@0+ (1,0) [0|3] "" XXX
- SG_ NEW_SIGNAL_3 : 14|1@0+ (1,0) [0|1] "" XXX
- SG_ NEW_SIGNAL_2 : 11|1@0+ (1,0) [0|1] "" XXX
+ SG_ BLIND_SPOT_RIGHT : 14|1@0+ (1,0) [0|1] "" XXX
+ SG_ BLIND_SPOT_LEFT : 11|1@0+ (1,0) [0|1] "" XXX
  SG_ FORWARDED_BITS_4 : 10|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_7 : 9|1@0+ (1,0) [0|1] "" XXX
  SG_ FORWARDED_BITS_5 : 8|5@0+ (1,0) [0|31] "" XXX
@@ -168,6 +168,14 @@ BO_ 35 IMU: 32 XXX
  SG_ NEW_SIGNAL_3 : 199|16@0- (1,0) [0|65535] "" XXX
  SG_ NEW_SIGNAL_4 : 215|15@0- (1,0) [0|32767] "" XXX
 
+BO_ 36 CRUISE: 32 XXX
+ SG_ NEW_SIGNAL_2 : 29|6@0- (1,0) [0|63] "" XXX
+ SG_ NEW_SIGNAL_3 : 30|1@0+ (1,0) [0|1] "" XXX
+ SG_ DISTANCE_COUNTER_HIGH : 71|8@0+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE_COUNTER_LOW : 103|8@0+ (1,0) [0|255] "" XXX
+ SG_ CRUISE_SET_SPEED_DISPLAYED : 119|8@0+ (1,0) [0|255] "MPH" XXX
+ SG_ CRUISE_SET_SPEED : 155|12@0+ (0.03125,0) [0|4095] "m/s" XXX
+
 BO_ 38 NEW_MSG_26: 32 XXX
  SG_ NEW_SIGNAL_1 : 15|16@0- (1,0) [0|65535] "" XXX
  SG_ NEW_SIGNAL_2 : 31|16@0- (1,0) [0|65535] "" XXX
@@ -217,6 +225,11 @@ CM_ SG_ 30 RIGHT_SIGNAL_LAMP "MUXED_2_INDEX_0. Lamp flash state, 800 ms period w
 CM_ BO_ 31 "Muxed N=2; the lead-vehicle signals below are index 0 (cycle % 2 == 0). FORWARDED_BITS_* cover every other bit so openpilot can rebuild the frame byte for byte, see volvocan.create_radar_info_message.";
 CM_ SG_ 31 HAS_LEAD_VEHICLE_INV "MUXED_2_INDEX_0. 0 while the radar tracks a lead vehicle.";
 CM_ SG_ 31 LEAD_VEHICLE_SPEED "MUXED_2_INDEX_0. Lead vehicle speed, 0 with no lead.";
+CM_ SG_ 31 BLIND_SPOT_LEFT "MUXED_2_INDEX_0. Both sides are on for about 0.5 s after the car starts.";
+CM_ SG_ 31 BLIND_SPOT_RIGHT "MUXED_2_INDEX_0. Both sides are on for about 0.5 s after the car starts.";
+CM_ BO_ 36 "Muxed. The CRUISE_SET_SPEED signals are only valid where cycle % 4 == 3.";
+CM_ SG_ 36 CRUISE_SET_SPEED_DISPLAYED "MUXED_4_INDEX_3. CRUISE_SET_SPEED rounded for the display, at 1.6 km/h per mph.";
+CM_ SG_ 36 CRUISE_SET_SPEED "MUXED_4_INDEX_3. Always a whole number of km/h, rounded down to 1/32 m/s. Keeps its value when cruise turns off.";
 CM_ SG_ 35 ACCELERATION_FORWARD "N=2 I=1";
 CM_ SG_ 35 ACCELERATION_LEFT_RIGHT "N=2 I=1";
 CM_ BO_ 32 "Muxed. N8_I2_* signals are in cycles where cycle % 8 == 2, N4_I1_* where cycle % 4 == 1. FORWARDED_BITS_* cover every other bit so openpilot can rebuild the frame byte for byte.";

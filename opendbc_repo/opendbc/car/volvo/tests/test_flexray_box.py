@@ -40,18 +40,20 @@ def flexray_box_interface(identity, alpha=False):
 
 def flexray(name, values, cycle, source=fb.SRC_ECU):
   _, data, _ = FLEXRAY.make_can_msg(name, FLEXRAY_BOX_BUS, values)
-  frame_id = {'VCU_STATUS_0E': 14, 'VCU_STATUS_1C': 28, 'ASDM': 10, 'SWM': 20, 'LIGHTS': 30}[name]
+  frame_id = {'VCU_STATUS_0E': 14, 'VCU_STATUS_1C': 28, 'ASDM': 10, 'SWM': 20, 'LIGHTS': 30, 'RADAR_INFO': 31, 'CRUISE': 36}[name]
   return fb.forward_id(source, frame_id, cycle), data, FLEXRAY_BOX_BUS
 
 
 def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_frame=True, counter=None, blinker=None,
-                        pedal=None, lamps=None, asdm_step=2, speed=None):
+                        pedal=None, lamps=None, asdm_step=2, speed=None, set_speed=None, blindspot=None):
   """bus 0/2 as on any SPA car; bus 1 is the FlexRay box: a 10 Hz heartbeat and forwarded frames 14, 10 and 20 at 50 Hz.
   blinker: None = no SWM frame, else 'left', 'right' or '' (SWM present, no indication).
   pedal: None = no VCU_STATUS_1C frame, else the accelerator pedal position in percent.
   lamps: None = no LIGHTS frame, else (left, right) turn signal lamp state.
   asdm_step: forward ASDM every this many frames (its own clock, independent of the others).
-  speed: None = the default SPEED frame, else raw SPEED counts (m/s = counts * SPEED_TO_MS)."""
+  speed: None = the default SPEED frame, else raw SPEED counts (m/s = counts * SPEED_TO_MS).
+  set_speed: None = no cruise set speed frame, else the set speed in m/s.
+  blindspot: None = no RADAR_INFO frame, else (left, right)."""
   result = [m for m in sources(identity, frame=frame) if m[2] != FLEXRAY_BOX_BUS]
   if speed is not None:
     mid = CANPacker('volvo_mid_1')
@@ -74,6 +76,11 @@ def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_
     if lamps is not None:
       result.append(flexray('LIGHTS', {'LEFT_SIGNAL_LAMP': int(lamps[0]), 'RIGHT_SIGNAL_LAMP': int(lamps[1])}, cycle,
                             source=fb.SRC_VEHICLE))
+    if blindspot is not None:
+      result.append(flexray('RADAR_INFO', {'BLIND_SPOT_LEFT': int(blindspot[0]), 'BLIND_SPOT_RIGHT': int(blindspot[1])}, cycle,
+                            source=fb.SRC_VEHICLE))
+    if set_speed is not None:
+      result.append(flexray('CRUISE', {'CRUISE_SET_SPEED': set_speed}, cycle + 3))  # cycle % 4 == 3, as subscribed
   return result
 
 
@@ -368,33 +375,40 @@ def test_dev_injection_sends_one_payload_per_genuine_asdm_frame(asdm_step):
 
 
 @pytest.mark.parametrize('alpha', (False, True))
-def test_flexray_long_set_speed_latches_at_engagement(alpha):
-  from opendbc.car.volvo.values import FLEXRAY_LONG_MIN_SET_SPEED
+def test_set_speed_from_flexray(alpha):
   cp, ci = flexray_box_interface('POLESTAR_2', alpha=alpha)
   lib = start_safety(cp)
-  # Never engaged: no set speed yet (0 reads as unset), so OP long doesn't plan
-  states, _ = run(ci, lib, car_control(enabled=False), 40, cruise=False, speed=5000)
+  # 0 reads as unset
+  states, _ = run(ci, lib, car_control(enabled=False), 20, cruise=False)
   assert states[-1].cruiseState.speed == 0
-  engage_v = states[-1].vEgo
-  assert engage_v > FLEXRAY_LONG_MIN_SET_SPEED
+  start = 20
+  for raw, kph in ((355, 40), (711, 80), (995, 112)):  # 25, 50 and 70 mph on the display
+    states, _ = run(ci, lib, car_control(), 10, start=start, set_speed=raw / 32)
+    assert states[-1].cruiseState.enabled
+    assert states[-1].cruiseState.speed == pytest.approx(kph / 3.6, abs=1 / 32)
+    start += 10
+  # A gap in the frame doesn't drop the set speed while cruise is on
+  states, _ = run(ci, lib, car_control(), 40, start=start)
+  assert states[-1].cruiseState.enabled and states[-1].cruiseState.speed == 995 / 32
 
-  # Latched at the engaging update and held, even as the car then slows toward the stop
-  states, _ = run(ci, lib, car_control(), 10, start=40, speed=5000)
-  slowing, _ = run(ci, lib, car_control(), 30, start=50, speed=1000)
-  engaged = [s for s in states + slowing if s.cruiseState.enabled]
-  assert len(engaged) > 30 and engaged[-1].vEgo < engage_v / 2
-  assert all(s.cruiseState.speed == pytest.approx(engage_v if alpha else 0) for s in engaged)
 
-
-def test_flexray_long_set_speed_floor_at_low_speed():
-  from opendbc.car.volvo.values import FLEXRAY_LONG_MIN_SET_SPEED
-  cp, ci = flexray_box_interface('POLESTAR_2', alpha=True)
+@pytest.mark.parametrize('sides', ((False, False), (True, False), (False, True), (True, True)))
+def test_blindspot_from_flexray(sides):
+  cp, ci = flexray_box_interface('POLESTAR_2')
   lib = start_safety(cp)
-  states, _ = run(ci, lib, car_control(enabled=False), 40, cruise=False, speed=200)
-  assert 0 < states[-1].vEgo < FLEXRAY_LONG_MIN_SET_SPEED  # crawling: engaging here would leave OP nothing to plan to
-  states, _ = run(ci, lib, car_control(), 2, start=40, speed=200)
-  assert states[-1].cruiseState.speed == pytest.approx(FLEXRAY_LONG_MIN_SET_SPEED)
-  assert FLEXRAY_LONG_MIN_SET_SPEED == pytest.approx(4.4704)  # 10 mph
+  states, _ = run(ci, lib, car_control(enabled=False), 20, blindspot=sides)
+  assert (states[-1].leftBlindspot, states[-1].rightBlindspot) == sides
+  # Cleared once the frame stops arriving
+  states, _ = run(ci, lib, car_control(enabled=False), 30, start=20)
+  assert (states[-1].leftBlindspot, states[-1].rightBlindspot) == (False, False)
+
+
+@pytest.mark.parametrize('frame_id, cycles', ((31, range(0, 64, 2)), (36, range(3, 64, 4))))
+def test_muxed_frames_are_only_read_in_their_cycles(frame_id, cycles):
+  from opendbc.car.volvo.values import FLEXRAY_BOX_CONFIG
+  packets = [(0, [CanData(fb.forward_id(fb.SRC_VEHICLE, frame_id, cycle), bytes([cycle]) * 32, FLEXRAY_BOX_BUS) for cycle in range(64)])]
+  routed = fb.route_forwarded(packets, FLEXRAY_BOX_CONFIG)[0][1]
+  assert [(address, dat[0]) for address, dat, _ in routed] == [(frame_id, cycle) for cycle in cycles]
 
 
 @pytest.mark.parametrize('op_accel, expected', ((-2.0, -2.0), (1.5, GENUINE_ASDM['ASDM_ACCEL_DECEL_REQUEST'])))
