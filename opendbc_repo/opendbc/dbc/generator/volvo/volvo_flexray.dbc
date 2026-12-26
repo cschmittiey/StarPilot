@@ -25,11 +25,15 @@ BO_ 10 ASDM: 32 XXX
  SG_ FORWARDED_BYTES_8 : 247|12@0+ (1,0) [0|4095] "" XXX
  SG_ TAIL_COUNTER : 251|4@0+ (1,0) [0|15] "" XXX
  SG_ PARKING_SENSORS_ACTIVE : 65|1@0+ (1,0) [0|1] "" XXX
- SG_ PARKING_SENSOR_WARNING_MAYBE : 69|1@0+ (1,0) [0|1] "" XXX
- SG_ PARKING_SENSOR_4 : 105|10@0- (1,0) [0|1023] "" XXX
- SG_ PARKING_SENSOR_3 : 169|10@0- (1,0) [0|1023] "" XXX
- SG_ PARKING_SENSOR_2 : 185|10@0- (1,0) [0|1023] "" XXX
- SG_ PARKING_SENSOR_1 : 201|10@0- (1,0) [0|1023] "" XXX
+ SG_ PARKING_SENSOR_WARNING : 69|1@0+ (1,0) [0|1] "" XXX
+ SG_ PARKING_SENSOR_FRONT_INNER_LEFT : 73|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_FRONT_INNER_RIGHT : 89|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_FRONT_OUTER_LEFT : 105|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_FRONT_OUTER_RIGHT : 121|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_REAR_INNER_LEFT : 169|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_REAR_INNER_RIGHT : 185|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_REAR_OUTER_LEFT : 201|10@0- (-1,0) [-511|512] "cm" XXX
+ SG_ PARKING_SENSOR_REAR_OUTER_RIGHT : 217|10@0- (-1,0) [-511|512] "cm" XXX
 
 BO_ 14 VCU_STATUS_0E: 32 XXX
  SG_ BRAKE_PRESSED : 7|2@0+ (1,0) [0|3] "" XXX
@@ -52,7 +56,7 @@ BO_ 19 GPS_MAYBE: 32 XXX
  SG_ NEW_SIGNAL_1 : 31|16@0+ (1,0) [0|65535] "" XXX
  SG_ ELEVATION : 62|18@0+ (1,0) [0|262143] "" XXX
  SG_ NEW_SIGNAL_3 : 94|17@0+ (1,0) [0|131071] "" XXX
- SG_ SPEED : 116|21@0+ (1,0) [0|2097151] "" XXX
+ SG_ SPEED : 112|17@0+ (0.001,0) [0|131.071] "m/s" XXX
  SG_ NEW_SIGNAL_4 : 160|32@0+ (1,0) [0|4294967295] "" XXX
 
 BO_ 20 SWM: 32 XXX
@@ -155,13 +159,13 @@ BO_ 32 RADAR_INFO_2: 32 XXX
  SG_ N4_I1_CHECKSUM_2 : 255|8@0+ (1,0) [0|255] "" XXX
 
 BO_ 35 IMU: 32 XXX
- SG_ ACCELERATION_FORWARD : 23|15@0- (1,0) [0|32767] "" XXX
- SG_ ACCELERATION_LEFT_RIGHT : 38|15@0- (1,0) [0|32767] "" XXX
- SG_ ACCELERATION_VERTICAL : 50|10@0- (1,0) [0|1023] "" XXX
+ SG_ ACCELERATION_LEFT_RIGHT : 23|15@0- (0.0085,0) [-139.264|139.2555] "m/s^2" XXX
+ SG_ ACCELERATION_FORWARD : 38|15@0- (0.0085,0) [-139.264|139.2555] "m/s^2" XXX
+ SG_ ACCELERATION_VERTICAL : 50|10@0- (0.0053,9.09) [6.3764|11.7983] "m/s^2" XXX
  SG_ IS_VERTICAL_ACCEL_POSITIVE : 51|1@0+ (1,0) [0|1] "" XXX
- SG_ ACCELERATION_VERTICAL_2 : 71|16@0- (1,0) [0|65535] "" XXX
- SG_ STEER_2 : 87|16@0- (1,0) [0|65535] "" XXX
- SG_ STEER : 119|16@0- (1,0) [0|65535] "" XXX
+ SG_ ROLL_RATE : 71|16@0- (0.00022,0) [-7.20896|7.20874] "rad/s" XXX
+ SG_ YAW_RATE : 87|16@0- (0.00024,0) [-7.86432|7.86408] "rad/s" XXX
+ SG_ YAW_RATE_2 : 119|16@0- (0.00024,0) [-7.86432|7.86408] "rad/s" XXX
  SG_ NEW_SIGNAL_1 : 135|13@0- (1,0) [0|8191] "" XXX
  SG_ ACCELERATION_FORWARD_2 : 167|15@0- (1,0) [0|32767] "" XXX
  SG_ NEW_SIGNAL_2 : 183|15@0- (1,0) [0|32767] "" XXX
@@ -203,19 +207,26 @@ BO_ 55 NEW_MSG_37: 32 XXX
 BO_ 57 NEW_MSG_39: 32 XXX
  SG_ NOISY_WHEN_CRUISE_ON_ZERO_WHEN_OFF : 5|14@0- (1,0) [0|16383] "" XXX
 
-BO_ 59 NEW_MSG_3B: 32 XXX
- SG_ NEW_SIGNAL_1 : 34|11@0- (1,0) [0|2047] "" XXX
+BO_ 59 BODY_TILT: 32 XXX
+ SG_ CHECKSUM : 31|8@0+ (1,0) [0|255] "" XXX
+ SG_ COUNTER : 39|4@0+ (1,0) [0|14] "" XXX
+ SG_ BODY_TILT : 35|12@0+ (1,0) [0|4095] "" XXX
 
 CM_ SG_ 10 ASDM_ACCEL_DECEL_REQUEST "MUXED_4_INDEX_0 (cycle % 4 == 0). Acceleration request, about 1/128 m/s^2 per bit. Standstill hold is -300 raw (-2.34 m/s^2). Only acted on while ASDM_ACCEL_DECEL_AUX_B is in its tracking range (50-75).";
 CM_ SG_ 10 ASDM_ACCEL_DECEL_AUX_A "MUXED_4_INDEX_0. Unknown meaning, likely a limit/tolerance paired with the request: -90 idle, -100 standstill hold, -20..-50 during ACC braking, +212 during driver braking";
 CM_ SG_ 10 PADDING "always 1";
 CM_ SG_ 10 ASDM_ACCEL_DECEL_AUX_B "MUXED_4_INDEX_0. Appears to qualify the request: 50-75 when the car tracks ASDM_ACCEL_DECEL_REQUEST, 130/150/2xx when it does not, 100 at standstill hold, 300 near a stop.";
 CM_ SG_ 10 PARKING_SENSORS_ACTIVE "MUXED_4_INDEX_1. Overlaps the index-0 signals above: only one index's signals are meaningful for any given frame, and openpilot only ever sees index 0 (the subscription is cycle % 4 == 0).";
-CM_ SG_ 10 PARKING_SENSOR_WARNING_MAYBE "MUXED_4_INDEX_1";
-CM_ SG_ 10 PARKING_SENSOR_1 "MUXED_4_INDEX_1";
-CM_ SG_ 10 PARKING_SENSOR_2 "MUXED_4_INDEX_1";
-CM_ SG_ 10 PARKING_SENSOR_3 "MUXED_4_INDEX_1";
-CM_ SG_ 10 PARKING_SENSOR_4 "MUXED_4_INDEX_1";
+CM_ SG_ 10 PARKING_SENSOR_WARNING "MUXED_4_INDEX_1. 1 while reversing toward an obstacle.";
+CM_ SG_ 10 PARKING_SENSOR_FRONT_INNER_LEFT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_FRONT_INNER_RIGHT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_FRONT_OUTER_LEFT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_FRONT_OUTER_RIGHT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_REAR_INNER_LEFT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_REAR_INNER_RIGHT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_REAR_OUTER_LEFT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 10 PARKING_SENSOR_REAR_OUTER_RIGHT "MUXED_4_INDEX_1. Distance, 0 when off or nothing is detected";
+CM_ SG_ 19 SPEED "MUXED_2_INDEX_0";
 CM_ SG_ 20 LEFT_SIGNAL_ACTIVE "Steady for the whole indication";
 CM_ SG_ 20 RIGHT_SIGNAL_ACTIVE "Steady for the whole indication";
 CM_ SG_ 28 SPEED "0.01 km/h per bit. 14 bits signed tops out at 81.9 km/h, so the width is probably wrong; re-check before use.";
@@ -230,13 +241,20 @@ CM_ SG_ 31 BLIND_SPOT_RIGHT "MUXED_2_INDEX_0. Both sides are on for about 0.5 s 
 CM_ BO_ 36 "Muxed. The CRUISE_SET_SPEED signals are only valid where cycle % 4 == 3.";
 CM_ SG_ 36 CRUISE_SET_SPEED_DISPLAYED "MUXED_4_INDEX_3. CRUISE_SET_SPEED rounded for the display, at 1.6 km/h per mph.";
 CM_ SG_ 36 CRUISE_SET_SPEED "MUXED_4_INDEX_3. Always a whole number of km/h, rounded down to 1/32 m/s. Keeps its value when cruise turns off.";
-CM_ SG_ 35 ACCELERATION_FORWARD "N=2 I=1";
-CM_ SG_ 35 ACCELERATION_LEFT_RIGHT "N=2 I=1";
+CM_ SG_ 35 ACCELERATION_LEFT_RIGHT "MUXED_2_INDEX_1. Positive is toward the left.";
+CM_ SG_ 35 ACCELERATION_FORWARD "MUXED_2_INDEX_1. Positive is speeding up. Includes the slope of the road.";
+CM_ SG_ 35 ACCELERATION_VERTICAL "MUXED_2_INDEX_1. Includes gravity.";
+CM_ SG_ 35 ROLL_RATE "MUXED_2_INDEX_1";
+CM_ SG_ 35 YAW_RATE "MUXED_2_INDEX_1. Positive is turning left.";
+CM_ SG_ 35 YAW_RATE_2 "MUXED_2_INDEX_1. Copy of YAW_RATE.";
 CM_ BO_ 32 "Muxed. N8_I2_* signals are in cycles where cycle % 8 == 2, N4_I1_* where cycle % 4 == 1. FORWARDED_BITS_* cover every other bit so openpilot can rebuild the frame byte for byte.";
 CM_ SG_ 32 N4_I1_CHECKSUM_1 "CRC-8 (poly 0x1D, init 0, xorout 0x1B) over bytes 28 and 29 only, so it follows the counter and not the distance fields.";
 CM_ SG_ 32 N4_I1_CANCEL_CRUISE "Set (with N4_I1_CANCEL_CRUISE_INV clear) in the radar frame 17-57 ms before cruise drops with \"no lead vehicle\"; stays set about 1.1 s. 6/6 cancels, routes 66 and 68.";
 CM_ SG_ 32 N4_I1_CANCEL_CRUISE_INV "Inverse of N4_I1_CANCEL_CRUISE (0x40 normal, 0x80 cancelling in byte 22).";
 CM_ SG_ 32 N4_I1_COUNTER "Counts 0..14 (15 is skipped); the high nibble of the same byte is constant 1.";
 CM_ SG_ 32 N4_I1_CHECKSUM_2 "Not a checksum of the frame: identical bytes 0-30 carry different values here, and it does not follow the cycle number. Forward it untouched.";
+CM_ SG_ 59 BODY_TILT "Body pitch from the height sensors, higher is nose up";
+CM_ SG_ 59 COUNTER "Counts 0..14 (15 is skipped).";
+CM_ SG_ 59 CHECKSUM "CRC-8 (poly 0x1D, init 0) over byte 5 then byte 4, XORed with a value for each COUNTER.";
 VAL_ 22 CRUISE_RELATED 14848 "OFF";
 VAL_ 32 N8_I2_LEAD_VEHICLE_DISTANCE -4 "NO LEAD";
