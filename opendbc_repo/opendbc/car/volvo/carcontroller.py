@@ -24,6 +24,7 @@ class CarController(CarControllerBase):
     self.c1_torque_samples = deque(maxlen=CarControllerParams.C1_N_ZERO_TORQUE)
     self.c1_recovery_until = -1
     self.lca_5_angle_last = 0.0
+    self.lca_5_sent_nanos = 0
     self.lca_auth = LcaAuthorityEnvelope()
     self.angle_error = CarControllerParams.ANGLE_ERROR_OVERRIDE
     self.flexray_box = bool(CP.flags & VolvoFlags.FLEXRAY_BOX)
@@ -41,7 +42,7 @@ class CarController(CarControllerBase):
   def update(self, CC, CS, now_nanos):
     if self.is_c1:
       return self._update_c1(CC, CS)
-    return self._update_spa(CC, CS)
+    return self._update_spa(CC, CS, now_nanos)
 
   def _flexray_box_sends(self, CC, CS):
     if not self.flexray_box:
@@ -57,7 +58,7 @@ class CarController(CarControllerBase):
       sends.append(msg)
     return sends
 
-  def _update_spa(self, CC, CS):
+  def _update_spa(self, CC, CS, now_nanos):
     actuators = CC.actuators
     CS.lat_commanding = bool(CC.latActive)  # rack acceptance check on the next CarState update
     flexray_box_sends = self._flexray_box_sends(CC, CS)
@@ -105,10 +106,12 @@ class CarController(CarControllerBase):
     can_sends += [create_lca_4_message(self.packer, msg) for msg in frames['LCA_4']]
     # LCA_5 (0x67, 50 Hz) carries the angle command; limited per send against the last one
     for msg in frames['LCA_5']:
+      continuing = now_nanos - self.lca_5_sent_nanos <= CarControllerParams.LCA_5_TIMEOUT_NS  # reset steer angle after timeout
       self.lca_5_angle_last = apply_std_steer_angle_limits(
         apply_angle, self.lca_5_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
-        True, CarControllerParams.LCA_5_ANGLE_LIMITS,
+        continuing, CarControllerParams.LCA_5_ANGLE_LIMITS,
       )
+      self.lca_5_sent_nanos = now_nanos
       can_sends.append(create_lca_5_message(self.packer, self.lca_5_angle_last, msg))
 
     return self._finish_update(actuators, can_sends)

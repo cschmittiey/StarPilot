@@ -84,6 +84,7 @@ class CarControllerParams:
     ([0., 5., 25.], [5., 3., .4]),
     ([0., 5., 25.], [10., 4., .6]),
   )
+  LCA_5_TIMEOUT_NS = 50_000_000  # must match the VOLVO_LCA_5 timeout in VOLVO_REPLACED_MSGS (volvo_cma.h)
 
   ASDM_ACCEL_MIN = -3.5  # m/s^2
   ASDM_ACCEL_MAX = 2.0   # m/s^2

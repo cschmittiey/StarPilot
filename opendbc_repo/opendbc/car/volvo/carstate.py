@@ -14,13 +14,15 @@ STEERING_PRESSED_THRESHOLD = 2
 FLEXRAY_FRAME_MAX_AGE = 25  # 250 ms without a forwarded FlexRay frame, matching VOLVO_FLEXRAY_BOX_CRUISE_MAX_AGE_US
 RELAYED_MAIN = ('LCA', 'LCA_2', 'LCA_3', 'LCA_4', 'LCA_5')
 RELAYED_PARTY = ('PSCM', 'PSCM_RELATED')
+MAX_WAITING_FRAMES = 3  # panda has already handed the message back to stock
 
 
 def frames_since_last_update(cp: CANParser, name: str) -> list[dict[str, float]]:
   values = cp.vl[name]
   all_values = cp.vl_all[name]
   count = len(all_values[next(iter(values))]) if values else 0
-  return [{sig: all_values[sig][i] for sig in values} for i in range(count)]
+  start = count - 1 if count > MAX_WAITING_FRAMES else 0
+  return [{sig: all_values[sig][i] for sig in values} for i in range(start, count)]
 
 
 class CarState(CarStateBase):
