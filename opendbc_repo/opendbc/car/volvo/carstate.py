@@ -4,7 +4,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.flexray_box import FlexRayBoxMonitor
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.volvo.helpers import RackAcceptanceMonitor, pscm_status_supported
-from opendbc.car.volvo.values import CAR, DBC, FLEXRAY_BOX_BUS, FLEXRAY_LONG_MIN_SET_SPEED, VolvoC1PlatformConfig, VolvoFlags
+from opendbc.car.volvo.values import CAR, DBC, FLEXRAY_BOX_BUS, VolvoC1PlatformConfig, VolvoFlags
 
 GearShifter = structs.CarState.GearShifter
 TransmissionType = structs.CarParams.TransmissionType
@@ -30,16 +30,13 @@ class CarState(CarStateBase):
     super().__init__(CP)
     self.is_c1 = isinstance(CAR(CP.carFingerprint).config, VolvoC1PlatformConfig)
     self.flexray_box = bool(CP.flags & VolvoFlags.FLEXRAY_BOX)
-    self.flexray_long = bool(CP.flags & VolvoFlags.FLEXRAY_INJECT_DEV)
     if self.flexray_box:
       self.flexray_box_monitor = FlexRayBoxMonitor(FLEXRAY_BOX_BUS)
     self.msg_asdm = {}
     self.asdm_received = False  # a genuine ASDM frame arrived in this update
-    self.flexray_frame_age = dict.fromkeys(("VCU_STATUS_0E", "VCU_STATUS_1C", "ASDM", "SWM", "LIGHTS"), FLEXRAY_FRAME_MAX_AGE)
+    self.flexray_frame_age = dict.fromkeys(("VCU_STATUS_0E", "VCU_STATUS_1C", "ASDM", "SWM", "LIGHTS", "RADAR_INFO"), FLEXRAY_FRAME_MAX_AGE)
     self.signal_lamps: tuple[bool, bool] | None = None # (left, right) turn signal lamp state
     self.gas_pressed_prev = False
-    self.cruise_enabled_prev = False
-    self.flexray_set_speed = 0.0  # todo tgf 12/19/26: latched at engagement, find cruise set speed on flexray bus
     self.dispatch_lca_2_msg = False
     self.msg_pscm = {}
     self.msg_lca = {}
@@ -110,6 +107,10 @@ class CarState(CarStateBase):
       blinkers_valid = present and fresh["SWM"]
       ret.leftBlinker = blinkers_valid and cp_adas.vl["SWM"]["LEFT_SIGNAL_ACTIVE"] == 1
       ret.rightBlinker = blinkers_valid and cp_adas.vl["SWM"]["RIGHT_SIGNAL_ACTIVE"] == 1
+      blindspots_valid = present and fresh["RADAR_INFO"]
+      ret.leftBlindspot = blindspots_valid and cp_adas.vl["RADAR_INFO"]["BLIND_SPOT_LEFT"] == 1
+      ret.rightBlindspot = blindspots_valid and cp_adas.vl["RADAR_INFO"]["BLIND_SPOT_RIGHT"] == 1
+      ret.cruiseState.speed = cp_adas.vl["CRUISE"]["CRUISE_SET_SPEED"]
       lights = cp_adas.vl["LIGHTS"]
       self.signal_lamps = ((bool(lights["LEFT_SIGNAL_LAMP"] == 1), bool(lights["RIGHT_SIGNAL_LAMP"] == 1))
                            if present and fresh["LIGHTS"] else None)
@@ -119,11 +120,6 @@ class CarState(CarStateBase):
 
     self.gas_pressed_prev = ret.gasPressed
     ret.cruiseState.available = True  # TODO: Determine actual availability
-    # todo tgf 12/19/26: the spa set speed isn't decoded, latch the speed cruise engaged at
-    if ret.cruiseState.enabled and not self.cruise_enabled_prev:
-      self.flexray_set_speed = max(ret.vEgo, FLEXRAY_LONG_MIN_SET_SPEED)
-    self.cruise_enabled_prev = ret.cruiseState.enabled
-    ret.cruiseState.speed = self.flexray_set_speed if self.flexray_long else 0
     ret.cruiseState.nonAdaptive = False
     ret.cruiseState.standstill = ret.standstill # TODO: Find cruise control standstill signal
 
@@ -244,7 +240,7 @@ class CarState(CarStateBase):
     if CP.flags & VolvoFlags.FLEXRAY_BOX:
       parsers[Bus.adas] = CANParser(DBC[CP.carFingerprint][Bus.adas], [
         ("VCU_STATUS_0E", float('nan')), ("VCU_STATUS_1C", float('nan')), ("ASDM", float('nan')), ("SWM", float('nan')),
-        ("LIGHTS", float('nan')),
+        ("LIGHTS", float('nan')), ("RADAR_INFO", float('nan')), ("CRUISE", float('nan')),
       ], FLEXRAY_BOX_BUS)
     else:
       parsers[Bus.pt] = CANParser(DBC[CP.carFingerprint][Bus.pt], [
