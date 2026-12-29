@@ -176,6 +176,10 @@ def test_monitor_reset_detection_and_acks():
   assert m.pop_acks() == []
 
 
+def is_logging(cmd):
+  return cmd[1] == fb.CMD_SUBSCRIBE and cmd[4] == fb.SUB_MODE_APPEND
+
+
 class Harness:
   """Drives a FlexRayBoxSession against a simulated FlexRay box at 100 Hz."""
 
@@ -195,6 +199,10 @@ class Harness:
     self.sends = []
     self.fr_active = True
     self.data_rate = fb.DATA_RATE_2M
+    self.proto_minor = 3  # without the logging tier
+    self.subs = []  # (frame_id, cycle_mask, cycle_base)
+    self.drop_logging_acks = 0
+    self.refuse_logging = False
     # Simulated FlexRay box inventory: {source: [InventoryEntry]}; None = firmware without GET_INVENTORY
     self.inventory = GOOD_INVENTORY if inventory is None else inventory
     self.extra_frames = []  # delivered with the next step, e.g. injected-frame echoes
@@ -208,7 +216,7 @@ class Harness:
       if self.alive and self.frame % 10 == 0:
         frames.append((fb.CANID_HEARTBEAT, fb.build_heartbeat(self.counter, mitm=self.mitm, injector=self.injector,
                                                               forward_all=self.forward_all, fr_active=self.fr_active,
-                                                              data_rate=self.data_rate), BUS))
+                                                              data_rate=self.data_rate, proto_minor=self.proto_minor), BUS))
         self.counter = (self.counter + 1) & 0xF
       for address, dat, _ in sends:
         if address == fb.CANID_CMD and self.respond and dat[1] == fb.CMD_GET_INVENTORY:
@@ -216,6 +224,11 @@ class Harness:
           split = self.inventory_split or len(reply)
           frames += reply[:split]
           self.extra_frames += reply[split:]
+        elif address == fb.CANID_CMD and self.refuse_logging and is_logging(dat):
+          frames.append((fb.CANID_CMD_ACK, bytes([dat[1], dat[2], 4]), BUS))
+        elif address == fb.CANID_CMD and self.drop_logging_acks and is_logging(dat):
+          self.drop_logging_acks -= 1
+          self._apply(dat)
         elif address == fb.CANID_CMD and self.respond:
           frames.append((fb.CANID_CMD_ACK, bytes([dat[1], dat[2], self.ack_status]), BUS))
           if self.ack_status == fb.ACK_OK:
@@ -230,6 +243,9 @@ class Harness:
   def _apply(self, dat):
     if dat[1] == fb.CMD_SUBSCRIBE:
       self.forward_all = False
+      entries = [struct.unpack_from("<HBB", dat, 6 + 4 * i) for i in range(dat[5])]
+      self.subs = entries if dat[4] == fb.SUB_MODE_REPLACE else self.subs + entries
+      assert len(self.subs) <= fb.SUB_MAX_TOTAL
     elif dat[1] == fb.CMD_INJECTOR_ENABLE:
       self.injector = bool(dat[4])
     elif dat[1] == fb.CMD_SET_DATA_RATE:
@@ -656,3 +672,84 @@ def test_dbc_layout_matches_helper():
                               ('FLEXRAY_BOX_HOST_HEARTBEAT', fb.CANID_HOST_HEARTBEAT, fb.HOST_HEARTBEAT_LEN)):
     msg = dbc.name_to_msg[name]
     assert (msg.address, msg.size) == (address | ext, size)
+
+
+CONTROL_SUBS = [(r.frame_id, r.cycle_mask, r.cycle_base) for r in CONFIG.routes]
+
+
+def logging_harness(frames=1200, **kwargs):
+  h = Harness(**kwargs)
+  h.proto_minor = fb.LOGGING_PROTO_MINOR
+  h.step(frames)
+  return h
+
+
+def test_logging_subscribes_to_everything_in_the_inventory():
+  h = logging_harness()
+  assert h.subs[:len(CONTROL_SUBS)] == CONTROL_SUBS  # the control list goes out first and stays
+  logged = h.subs[len(CONTROL_SUBS):]
+  assert {fid for fid, _, _ in logged} == {8, 10, 14, 30, *range(100, 140)} and len(logged) == 44
+  assert all(mask == fb.SUB_STRIDE_FLAG and stride % 2 == 1 for _, mask, stride in logged)
+  n = len(h.cmds)
+  h.step(1000)
+  assert len(h.cmds) == n
+
+
+@pytest.mark.parametrize("proto_minor, inventory", [(3, None), (4, 'unsupported')])
+def test_no_logging_without_support(proto_minor, inventory):
+  h = Harness(inventory=inventory)
+  h.proto_minor = proto_minor
+  h.step(1200)
+  assert h.subs == CONTROL_SUBS and not any(is_logging(c) for c in h.cmds)
+
+
+def test_logging_is_restored_after_the_control_list_is_sent_again():
+  h = logging_harness()
+  subs = h.subs
+  h.forward_all, h.subs = True, []
+  h.step(300)
+  assert h.subs == subs
+  h.counter, h.subs = 0, []  # reboot
+  h.step(1200)
+  assert h.subs == subs
+
+
+def test_logging_starts_over_after_a_lost_ack():
+  h = Harness()
+  h.proto_minor, h.drop_logging_acks = fb.LOGGING_PROTO_MINOR, 1
+  h.step(1600)
+  assert h.subs == logging_harness().subs  # nothing twice
+
+
+def test_refused_logging_gives_up_and_keeps_the_control_list():
+  h = Harness(want_injector=True)
+  h.proto_minor, h.refuse_logging = fb.LOGGING_PROTO_MINOR, True
+  h.step(3000)
+  assert sum(is_logging(c) for c in h.cmds) == fb.LOGGING_MAX_ATTEMPTS
+  assert h.subs == CONTROL_SUBS and h.session.subscribed and h.injector
+  n = len(h.cmds)
+  h.step(1000)
+  assert len(h.cmds) == n
+
+
+def link_load(plan, entries, data_rate):
+  strides = dict(plan)
+  return sum(e.data_cycles.bit_count() / strides[e.frame_id] * fb.forward_airtime_us(2 * e.len_words, data_rate) for e in entries) / (64 * fb.CYCLE_US)
+
+
+@pytest.mark.parametrize("data_rate", [fb.DATA_RATE_2M, fb.DATA_RATE_5M])
+def test_plan_logging_thins_out_frequent_frames(data_rate):
+  entries = [fb.InventoryEntry(fid, 16, 0, ALL_CYCLES, 0) for fid in range(100, 140)] + [fb.InventoryEntry(200, 16, 0, 1 << 5, 0)]
+  plan = fb.plan_logging(fb.FlexRayBoxConfig(bus=BUS, routes=()), {fb.SRC_ECU: {e.frame_id: e for e in entries}}, data_rate)
+  strides = dict(plan)
+  assert strides[200] == 1 and strides[100] > 1 and all(s % 2 == 1 for s in strides.values())
+  assert link_load(plan, entries, data_rate) <= fb.LOGGING_TARGET_LOAD
+
+
+def test_plan_logging_skips_covered_frames_and_respects_the_entry_limit():
+  covered = fb.InventoryEntry(14, 16, 0, fb.cycle_set(0x03, 0), 0)
+  config = fb.FlexRayBoxConfig(bus=BUS, routes=(fb.FlexRayRoute(14, 0x03, 0), fb.FlexRayRoute(20, 0x03, 0)))
+  more = [fb.InventoryEntry(fid, 16, 0, ALL_CYCLES, 0) for fid in (20, *range(100, 170))]
+  assert [fid for fid, _ in fb.plan_logging(config, {fb.SRC_ECU: {14: covered, 20: more[0]}}, 0)] == [20]
+  plan = fb.plan_logging(config, {fb.SRC_ECU: {e.frame_id: e for e in more}}, 0)
+  assert [fid for fid, _ in plan] == list(range(100, 162))  # frames openpilot already gets in part go last

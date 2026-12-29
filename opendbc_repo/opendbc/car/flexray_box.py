@@ -12,7 +12,7 @@ injects into) and uses:
   - FlexRayBoxSession: the comma -> FlexRay box control traffic (host heartbeat,
     SUBSCRIBE, injection channels, injector enable), a one-time frame
     inventory per FlexRay box session, checked against the config (check_inventory),
-    and a splice watchdog fed by note_payload().
+    logging of every other FlexRay frame in that inventory (plan_logging), and a splice watchdog fed by note_payload().
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from opendbc.car.carlog import carlog
 
 PROTO_MAJOR = 1
-PROTO_MINOR = 3
+PROTO_MINOR = 4
 PROTO_VERSION = (PROTO_MAJOR << 4) | PROTO_MINOR
 
 # 29-bit control block
@@ -44,7 +44,14 @@ ACK_OK = 0
 ACK_UNKNOWN_CMD = 3
 
 SUB_MODE_REPLACE = 2
+SUB_MODE_APPEND = 3
 SUB_MAX_ENTRIES = 14  # per SUBSCRIBE message
+SUB_MAX_TOTAL = 64
+SUB_STRIDE_FLAG = 0x80  # in cycle_mask: log every cycle_base-th copy, which has to be odd
+
+LOGGING_PROTO_MINOR = 4
+LOGGING_MAX_ATTEMPTS = 3       # per FlexRay box session
+LOGGING_TARGET_LOAD = 0.5      # of the link, control frames included. The FlexRay box stops logging above 60%
 
 CHANNEL_SCHEMA_V2 = 0x20  # adjacency trigger
 CHANNEL_SCHEMA_V3 = 0x30  # adds payload_id: its own payload slot, so one frame can have several phase channels
@@ -61,6 +68,7 @@ SRC_VEHICLE = 0  # FR2
 SRC_ECU = 1      # FR1
 SRC_INJECTED = 2
 SRC_BYPASS = 3
+CYCLE_US = 5000
 GENUINE_SOURCES = (SRC_VEHICLE, SRC_ECU, SRC_BYPASS)  # the FlexRay box forwards only what it receives on each side
 
 # CHANNEL_CONFIGURE fields
@@ -132,10 +140,10 @@ def parse_heartbeat(data: bytes) -> Heartbeat | None:
 
 def build_heartbeat(counter: int = 0, *, mitm: bool = True, injector: bool = False, forward_all: bool = False,
                     comma_alive: bool = True, fw_version: tuple[int, int, int] = (0, 1, 0), hw_id: int = 1,
-                    proto_major: int = PROTO_MAJOR, fr_active: bool = True, data_rate: int = 0) -> bytes:
+                    proto_major: int = PROTO_MAJOR, proto_minor: int = PROTO_MINOR, fr_active: bool = True, data_rate: int = 0) -> bytes:
   """FlexRay box-side encoder, for tests and simulators."""
   flags = int(mitm) | (int(injector) << 1) | (0x0C if fr_active else 0) | (int(forward_all) << 6) | (int(comma_alive) << 7)
-  d = bytes([(proto_major << 4) | PROTO_MINOR, *fw_version, hw_id, flags, (counter & 0x0F) | ((data_rate & 0x0F) << 4)])
+  d = bytes([(proto_major << 4) | proto_minor, *fw_version, hw_id, flags, (counter & 0x0F) | ((data_rate & 0x0F) << 4)])
   return d + bytes([crc8_j1850(d)])
 
 
@@ -321,6 +329,40 @@ def check_inventory(config: FlexRayBoxConfig, inventory: dict[int, dict[int, Inv
   return InventoryCheck(tuple(problems), injection_ok)
 
 
+def forward_airtime_us(length: int, data_rate: int) -> float:
+  """Link time of one forwarded FlexRay frame, the same estimate the FlexRay box limits logging with"""
+  count, size = (1, length) if length <= 64 else ((length + 62) // 63, 64)
+  return count * (104 + (32 + 8 * size) * 1.1 / (5 if data_rate == DATA_RATE_5M else 2))
+
+
+def plan_logging(config: FlexRayBoxConfig, inventory: dict[int, dict[int, InventoryEntry]], data_rate: int) -> list[tuple[int, int]]:
+  """(frame_id, stride) for every FlexRay frame with data the routes don't already cover. The most frequent frames are
+  thinned out until the link load fits: an odd stride still reaches every cycle a frame has data in."""
+  frames: dict[int, tuple[int, int, float]] = {}  # frame_id -> (copies per 64 cycles, routed copies, airtime)
+  for entries in inventory.values():
+    for fid, e in entries.items():
+      routed = 0
+      for r in config.routes_by_frame.get(fid, ()):
+        routed |= cycle_set(r.cycle_mask, r.cycle_base)
+      copies, control, airtime = frames.get(fid, (0, 0, 0.))
+      frames[fid] = (copies + e.data_cycles.bit_count(), control + (e.data_cycles & routed).bit_count(),
+                     max(airtime, forward_airtime_us(2 * e.len_words, data_rate)))
+
+  wanted = sorted((fid for fid, (copies, control, _) in frames.items() if copies > control), key=lambda fid: (fid in config.route_map, fid))
+  room = SUB_MAX_TOTAL - len(config.routes)
+  if len(wanted) > room:
+    carlog.warning("FlexRay box: no room to log frames %s", wanted[room:])
+    wanted = wanted[:room]
+
+  budget = LOGGING_TARGET_LOAD * 64 * CYCLE_US - sum(control * airtime for _, control, airtime in frames.values())
+  strides: dict[int, int] = {}
+  for limit in range(64, 0, -1):
+    strides = {fid: -(-frames[fid][0] // limit) | 1 for fid in wanted}
+    if sum((frames[fid][0] - frames[fid][1]) / stride * frames[fid][2] for fid, stride in strides.items()) <= budget:
+      break
+  return list(strides.items())
+
+
 def route_forwarded(can_packets, config: FlexRayBoxConfig) -> list:
   """Rewrite forwarded FlexRay frames on the FlexRay box bus to (frame_id, payload, bus) for CANParser"""
   out = []
@@ -420,7 +462,10 @@ class FlexRayBoxSession:
 
   Once per FlexRay box session (again after a FlexRay box reset), INVENTORY_DELAY frames after the FlexRay box reports MITM with
   FlexRay on both sides, the session pages through GET_INVENTORY for both sides and checks the config against
-  it. Problems are logged; a failed injection-target check keeps the injector off. Nothing else depends on it.
+  it. Problems are logged; a failed injection-target check keeps the injector off.
+
+  With protocol 1.4 or newer, the frames in the inventory are then appended to the subscription for logging (plan_logging).
+  They come in under their own CAN IDs, only when the link has time left, and nothing in openpilot reads them.
 
   The car reports each mirrored payload it sends with note_payload(). If payloads keep going out for a channel
   whose gate they pass, with the FlexRay box reporting the injector on, but no injected copy of that frame comes
@@ -433,6 +478,7 @@ class FlexRayBoxSession:
     self.seq = 0
     self.host_counter = 0
     self.pending: tuple[int, int, int] | None = None  # (cmd, seq, sent frame)
+    self.pending_logging = False
     self.retry_frame = 0
     self.resets_seen = 0
     self.ack_nanos = 0  # heartbeats older than the last ACK predate that command's effect
@@ -450,6 +496,9 @@ class FlexRayBoxSession:
     self.inventory_partial: dict[int, dict[int, InventoryEntry]] = {}
     self.inventory: dict[int, dict[int, InventoryEntry]] | None = None
     self.inventory_check: InventoryCheck | None = None
+    self.logging: list[tuple[int, int]] | None = None  # (frame_id, stride)
+    self.logging_sent = 0
+    self.logging_attempts = 0
     self.splice_watch: dict[int, tuple[int, int, int]] = {}  # payload id -> (last payload frame, echo count, since frame)
     self.splices_stalled: set[int] = set()
 
@@ -498,6 +547,23 @@ class FlexRayBoxSession:
     for problem in self.inventory_check.problems:
       carlog.warning("FlexRay box inventory: %s", problem)
 
+  def _logging_command(self, hb: Heartbeat) -> tuple[int, bytes] | None:
+    if self.inventory is None or hb.proto_minor < LOGGING_PROTO_MINOR or self.logging_attempts >= LOGGING_MAX_ATTEMPTS:
+      return None
+    if self.logging is None:
+      self.logging = plan_logging(self.config, self.inventory, hb.data_rate)
+      carlog.warning("FlexRay box: logging %d frame IDs", len(self.logging))
+    entries = self.logging[self.logging_sent:self.logging_sent + SUB_MAX_ENTRIES]
+    if not entries:
+      return None
+    return CMD_SUBSCRIBE, bytes([SUB_MODE_APPEND, len(entries)]) + b"".join(struct.pack("<HBB", fid, SUB_STRIDE_FLAG, stride) for fid, stride in entries)
+
+  def _logging_failed(self, reason: str) -> None:
+    """The FlexRay box may or may not have appended the entries, so start over from the control list"""
+    self.logging_attempts += 1
+    self.subscribed = False
+    carlog.warning("FlexRay box: logging SUBSCRIBE failed, %s", reason)
+
   def note_payload(self, frame: int, monitor: FlexRayBoxMonitor, target_id: int, payload: bytes,
                    payload_id: int = 0) -> None:
     """The car sent a mirrored payload for target_id (on payload_id, if the channel has its own) this frame; see the
@@ -530,6 +596,7 @@ class FlexRayBoxSession:
     self.inventory_rx = []
     self.seq = (self.seq + 1) & 0xFF
     self.pending = (cmd, self.seq, frame)
+    self.pending_logging = cmd == CMD_SUBSCRIBE and args[0] == SUB_MODE_APPEND
     return CANID_CMD, build_cmd(cmd, self.seq, args), self.config.bus
 
   def _next_command(self, frame: int, monitor: FlexRayBoxMonitor, want_injector: bool) -> tuple[int, bytes] | None:
@@ -546,9 +613,9 @@ class FlexRayBoxSession:
     if (hb_current and hb.data_rate < self.config.data_rate and self.rate_attempts < RATE_MAX_ATTEMPTS and
         frame >= self.rate_retry_frame):
       return CMD_SET_DATA_RATE, bytes([self.config.data_rate])
-    if hb_current:
+    if hb_current and self.inventory is None:
       return self._inventory_command(frame, hb)
-    return None
+    return self._logging_command(hb)
 
   def _handle_ack(self, ack: CmdAck, frame: int, nanos: int) -> None:
     assert self.pending is not None
@@ -563,8 +630,14 @@ class FlexRayBoxSession:
       return
     if ack.status != ACK_OK:
       self.retry_frame = frame + CMD_RETRY_BACKOFF
+      if self.pending_logging:
+        self._logging_failed(f"status {ack.status}")
+    elif self.pending_logging:
+      assert self.logging is not None
+      self.logging_sent = min(self.logging_sent + SUB_MAX_ENTRIES, len(self.logging))
     elif cmd == CMD_SUBSCRIBE:
       self.subscribed = True
+      self.logging_sent = 0  # the control list replaced the logging entries too
     elif cmd == CMD_CHANNEL_CONFIGURE:
       self.channels_configured += 1
     elif cmd == CMD_GET_INVENTORY:
@@ -598,6 +671,8 @@ class FlexRayBoxSession:
     if self.pending is not None and frame - self.pending[2] >= CMD_ACK_TIMEOUT:
       self.pending = None
       self.retry_frame = frame + CMD_RETRY_BACKOFF
+      if self.pending_logging:
+        self._logging_failed("no ACK")
 
     if self.pending is None and frame >= self.retry_frame:
       nxt = self._next_command(frame, monitor, want_injector)
