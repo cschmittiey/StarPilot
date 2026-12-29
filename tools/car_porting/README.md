@@ -25,6 +25,16 @@ Example:
 Attempting to add fw version for:  OUTBACK
 ```
 
+### [tools/car_porting/flexray_box_rlog.py](/tools/car_porting/flexray_box_rlog.py)
+
+Copies logged segments with the FlexRay box's CAN IDs rewritten to FlexRay frame IDs, so they match the car's FlexRay DBC. The cycle count is added as the first data byte, which is the layout Cabana's FlexRay fork expects.
+
+Example:
+```bash
+> python3 tools/car_porting/flexray_box_rlog.py /data/media/0/realdata /tmp/flexray --route 00000097--8e3a4242f1
+> cabana --data_dir /tmp/flexray '00000097--8e3a4242f1'
+```
+
 ### [openpilot/selfdrive/car/tests/test_car_interfaces.py](/openpilot/selfdrive/car/tests/test_car_interfaces.py)
 
 Finds common bugs for car interfaces, without even requiring a route.

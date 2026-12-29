@@ -55,6 +55,8 @@ DATA_RATE_5M = 1
 # Forwarded FlexRay frames: ID = tag << 19 | source << 17 | frame_id << 6 | cycle
 FWD_TAG_SINGLE = 0x001
 FWD_TAG_SEGMENTED = 0x002
+FWD_TAG_LOG_SINGLE = 0x003     # logging tier (protocol 1.4), never routed to a parser
+FWD_TAG_LOG_SEGMENTED = 0x004
 SRC_VEHICLE = 0  # FR2
 SRC_ECU = 1      # FR1
 SRC_INJECTED = 2
@@ -187,7 +189,7 @@ def forward_id(source: int, frame_id: int, cycle: int, tag: int = FWD_TAG_SINGLE
 def decode_forward_id(address: int) -> tuple[int, int, int, int] | None:
   """(tag, source, frame_id, cycle) for a forwarded FlexRay frame's CAN ID, else None."""
   tag = address >> 19
-  if tag not in (FWD_TAG_SINGLE, FWD_TAG_SEGMENTED):
+  if tag not in (FWD_TAG_SINGLE, FWD_TAG_SEGMENTED, FWD_TAG_LOG_SINGLE, FWD_TAG_LOG_SEGMENTED):
     return None
   return tag, (address >> 17) & 0x3, (address >> 6) & 0x7FF, address & 0x3F
 

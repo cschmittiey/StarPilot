@@ -66,13 +66,14 @@ def test_route_forwarded():
     (fb.forward_id(fb.SRC_ECU, 14, 5), payload, BUS),        # outside the cycle filter: dropped
     (fb.forward_id(fb.SRC_ECU, 20, 0), payload, BUS),        # no route: dropped
     (fb.forward_id(fb.SRC_ECU, 14, 0, fb.FWD_TAG_SEGMENTED), payload, BUS),  # segmented: dropped
+    (fb.forward_id(fb.SRC_ECU, 14, 0, fb.FWD_TAG_LOG_SINGLE), payload, BUS),  # logging tier: dropped
     (fb.forward_id(fb.SRC_ECU, 14, 0), payload, 0),          # other bus: untouched
     (fb.CANID_HEARTBEAT, fb.build_heartbeat(), BUS),         # control block: untouched
     (0x58, bytes(8), 2),
   ]
   [(nanos, out)] = fb.route_forwarded([(7, frames)], CONFIG)
   assert nanos == 7
-  assert out == [(14, payload, BUS), (10, payload, BUS), frames[6], frames[7], frames[8]]
+  assert out == [(14, payload, BUS), (10, payload, BUS), frames[7], frames[8], frames[9]]
 
 
 def test_config_limits_and_subscribe_args():
