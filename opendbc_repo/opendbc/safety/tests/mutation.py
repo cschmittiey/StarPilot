@@ -603,8 +603,10 @@ def _run_pytest(targets):
   release_template = None
   native_copy_count = 0
 
-  def fixture_native(release=False):
+  def fixture_native(release=False, output_dir=None, extra_cflags=()):
     nonlocal release_template, native_copy_count
+    if extra_cflags:
+      return build_native(release=release, output_dir=output_dir, extra_cflags=extra_cflags)
     if native is None or native_path is None or debug_root is None:
       raise RuntimeError("pytest Debug mutation context is unavailable")
     if native.mutation_get_active_mutant() != active_mutant:

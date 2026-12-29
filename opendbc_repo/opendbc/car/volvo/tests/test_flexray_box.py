@@ -45,8 +45,8 @@ def flexray(name, values, cycle, source=fb.SRC_ECU):
 
 
 def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_frame=True, counter=None, blinker=None,
-                        pedal=None, lamps=None, asdm_step=2, speed=None, set_speed=None, blindspot=None):
-  """bus 0/2 as on any SPA car; bus 1 is the FlexRay box: a 10 Hz heartbeat and forwarded frames 14, 10 and 20 at 50 Hz.
+                        pedal=0, lamps=None, asdm_step=2, speed=None, set_speed=None, blindspot=None):
+  """bus 0/2 as on any SPA car; bus 1 is the FlexRay box: a 10 Hz heartbeat and forwarded frames 14, 28, 10 and 20 at 50 Hz.
   blinker: None = no SWM frame, else 'left', 'right' or '' (SWM present, no indication).
   pedal: None = no VCU_STATUS_1C frame, else the accelerator pedal position in percent.
   lamps: None = no LIGHTS frame, else (left, right) turn signal lamp state.
@@ -272,10 +272,24 @@ def test_gas_from_flexray_vcu_status_1c():
   assert not states[-1].gasPressed
   states, _ = run(ci, lib, car_control(), 10, start=60, pedal=20)
   assert states[-1].gasPressed and states[-1].canValid
+  assert states[-1].cruiseState.enabled and lib.get_controls_allowed() and lib.get_gas_pressed_prev()
 
-  # A stale VCU_STATUS_1C frame must not leave gas latched on
-  states, _ = run(ci, lib, car_control(), 30, start=70)
-  assert not states[-1].gasPressed
+  # A stale VCU_STATUS_1C frame must not leave gas latched on, and ends cruise on both sides
+  states, _ = run(ci, lib, car_control(), 30, start=70, pedal=None)
+  assert not states[-1].gasPressed and not states[-1].cruiseState.enabled
+  assert states[-1].canValid and not lib.get_controls_allowed()
+
+  states, _ = run(ci, lib, car_control(), 10, start=100)
+  assert states[-1].cruiseState.enabled and lib.get_controls_allowed()
+
+
+def test_no_asdm_payloads_while_gas_pressed():
+  cp, ci = flexray_box_interface('POLESTAR_2', alpha=True)
+  lib = start_safety(cp)
+  run(ci, lib, car_control(enabled=False), 20)
+  for start, pedal, sending in ((20, 0, True), (40, 20, False), (60, 0, True)):
+    _, sent = run(ci, lib, car_control(), 20, start=start, pedal=pedal)
+    assert any(m[0] == 0x0A for m in sent) == sending
 
 
 def test_gas_subscribed():

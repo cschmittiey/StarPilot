@@ -47,14 +47,19 @@
 #define VOLVO_FR_ASDM              0x0AU
 #define VOLVO_FR_VCU_STATUS_0E     14U
 #define VOLVO_FR_VCU_STATUS_0E_LEN 32U
+#define VOLVO_FR_VCU_STATUS_1C     28U
+#define VOLVO_FR_VCU_STATUS_1C_LEN 32U
 #define VOLVO_FLEXRAY_BOX_TX_CNT 3   // host heartbeat, CMD, ASDM: last in VOLVO_TX_MSGS
 #define VOLVO_FRONT_1_RX_CNT 2      // ECM_1, BUS1_CRUISE_CONTROL: last in volvo_rx_checks_spa
-#define VOLVO_FLEXRAY_BOX_CRUISE_MAX_AGE_US 250000U // 250 ms; 10 missed frames
+#define VOLVO_FLEXRAY_BOX_FRAME_MAX_AGE_US 250000U // 250 ms; 10 missed frames
+#define VOLVO_GAS_PRESSED_RAW 256    // ACCEL_PEDAL 1% (1/256 % per bit)
 #define VOLVO_ASDM_ACCEL_MIN (-448)  // -3.5 m/s^2 (1/128 m/s^2 per bit)
 #define VOLVO_ASDM_ACCEL_MAX 256     // +2.0 m/s^2 (1/128 m/s^2 per bit)
 static bool volvo_flexray_box = false;
 static bool volvo_flexray_box_cruise_seen = false;
 static uint32_t volvo_flexray_box_cruise_ts = 0U;
+static bool volvo_flexray_box_gas_seen = false;
+static uint32_t volvo_flexray_box_gas_ts = 0U;
 
 typedef struct {
   uint32_t addr;
@@ -120,9 +125,11 @@ static int volvo_lca_5_angle(const CANPacket_t *msg) {
   return to_signed(volvo_be_15(msg, 6U), 15);
 }
 
-static bool volvo_flexray_box_cruise_fresh(void) {
-  return flexray_box_alive() && volvo_flexray_box_cruise_seen &&
-         (safety_get_ts_elapsed(microsecond_timer_get(), volvo_flexray_box_cruise_ts) <= VOLVO_FLEXRAY_BOX_CRUISE_MAX_AGE_US);
+static bool volvo_flexray_box_fresh(void) {
+  const uint32_t now = microsecond_timer_get();
+  return flexray_box_alive() && volvo_flexray_box_cruise_seen && volvo_flexray_box_gas_seen &&
+         (safety_get_ts_elapsed(now, volvo_flexray_box_cruise_ts) <= VOLVO_FLEXRAY_BOX_FRAME_MAX_AGE_US) &&
+         (safety_get_ts_elapsed(now, volvo_flexray_box_gas_ts) <= VOLVO_FLEXRAY_BOX_FRAME_MAX_AGE_US);
 }
 
 static void volvo_cma_rx_hook(const CANPacket_t *msg) {
@@ -148,7 +155,7 @@ static void volvo_cma_rx_hook(const CANPacket_t *msg) {
       vehicle_moving = speed > 0.1;
       UPDATE_VEHICLE_SPEED(speed);
       // SPEED is RxChecked at 50 Hz, so this bounds how long a silent FlexRay box keeps controls.
-      if (volvo_flexray_box && !volvo_flexray_box_cruise_fresh()) {
+      if (volvo_flexray_box && !volvo_flexray_box_fresh()) {
         pcm_cruise_check(false);
       }
     }
@@ -196,11 +203,15 @@ static void volvo_cma_optional_rx(const CANPacket_t *msg) {
   if (volvo_flexray_box && (msg->bus == VOLVO_PT_BUS)) {
     flexray_box_rx(msg);
     if (flexray_box_genuine_frame(msg, VOLVO_FR_VCU_STATUS_0E, VOLVO_FR_VCU_STATUS_0E_LEN)) {
-      // todo tgf 12/10/26: no FlexRay accelerator pedal found yet, so gas_pressed stays false in this mode
       volvo_flexray_box_cruise_seen = true;
       volvo_flexray_box_cruise_ts = microsecond_timer_get();
       // CRUISE_ENABLED: payload byte 2 bit 7
-      pcm_cruise_check((((msg->data[2] >> 7) & 1U) != 0U) && flexray_box_alive());
+      pcm_cruise_check((((msg->data[2] >> 7) & 1U) != 0U) && volvo_flexray_box_fresh());
+    }
+    if (flexray_box_genuine_frame(msg, VOLVO_FR_VCU_STATUS_1C, VOLVO_FR_VCU_STATUS_1C_LEN)) {
+      volvo_flexray_box_gas_seen = true;
+      volvo_flexray_box_gas_ts = microsecond_timer_get();
+      gas_pressed = volvo_be_15(msg, 0U) > VOLVO_GAS_PRESSED_RAW;
     }
   }
 }
@@ -267,7 +278,7 @@ static bool volvo_cma_tx_hook(const CANPacket_t *msg) {
     // ASDM_ACCEL_DECEL_REQUEST: byte 8 and the top 2 bits of byte 9, signed
     const uint32_t accel_raw = ((uint32_t)msg->data[8] << 2U) | ((uint32_t)msg->data[9] >> 6U);
     const int accel = to_signed((int)accel_raw, 10);
-    tx &= controls_allowed && volvo_flexray_box_cruise_fresh();
+    tx &= get_longitudinal_allowed() && volvo_flexray_box_fresh();
     tx &= (accel >= VOLVO_ASDM_ACCEL_MIN) && (accel <= VOLVO_ASDM_ACCEL_MAX);
   }
 
@@ -370,6 +381,8 @@ static safety_config volvo_cma_init(uint16_t param) {
   flexray_box_reset();
   volvo_flexray_box_cruise_seen = false;
   volvo_flexray_box_cruise_ts = 0U;
+  volvo_flexray_box_gas_seen = false;
+  volvo_flexray_box_gas_ts = 0U;
   volvo_flexray_box = param == VOLVO_FLAG_FLEXRAY_BOX;
   for (uint8_t i = 0U; i < VOLVO_REPLACED_MSG_CNT; i++) {
     volvo_replaced_tx_seen[i] = false;

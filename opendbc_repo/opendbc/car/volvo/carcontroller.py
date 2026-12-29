@@ -48,8 +48,8 @@ class CarController(CarControllerBase):
     if not self.flexray_box:
       return []
     sends = self.flexray_box_session.update(self.frame, CS.flexray_box_monitor, self.flexray_inject_dev)
-    if (self.flexray_inject_dev and CC.enabled and CS.flexray_box_monitor.present and CS.msg_asdm and
-        CS.asdm_received):
+    if (self.flexray_inject_dev and CC.enabled and not CS.out.gasPressed and CS.flexray_box_monitor.present and
+        CS.msg_asdm and CS.asdm_received):
       stock_accel = CS.msg_asdm['ASDM_ACCEL_DECEL_REQUEST']
       accel = min(CC.actuators.accel, stock_accel) if CC.longActive else stock_accel # OP may only brake harder than stock ACC
       accel = float(np.clip(accel, CarControllerParams.ASDM_ACCEL_MIN, CarControllerParams.ASDM_ACCEL_MAX))

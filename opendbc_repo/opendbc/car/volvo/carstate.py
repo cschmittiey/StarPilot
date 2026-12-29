@@ -11,7 +11,7 @@ TransmissionType = structs.CarParams.TransmissionType
 
 SPEED_TO_MS = 0.003977 # Must match VOLVO_SPEED_TO_MS in opendbc/safety/modes/volvo_cma.h
 STEERING_PRESSED_THRESHOLD = 2
-FLEXRAY_FRAME_MAX_AGE = 25  # 250 ms without a forwarded FlexRay frame, matching VOLVO_FLEXRAY_BOX_CRUISE_MAX_AGE_US
+FLEXRAY_FRAME_MAX_AGE = 25  # 250 ms without a forwarded FlexRay frame, matching VOLVO_FLEXRAY_BOX_FRAME_MAX_AGE_US
 RELAYED_MAIN = ('LCA', 'LCA_2', 'LCA_3', 'LCA_4', 'LCA_5')
 RELAYED_PARTY = ('PSCM', 'PSCM_RELATED')
 MAX_WAITING_FRAMES = 3  # panda has already handed the message back to stock
@@ -100,7 +100,8 @@ class CarState(CarStateBase):
       fresh = self._update_flexray_frame_ages(cp_adas)
       present = self.flexray_box_monitor.present
       ret.gasPressed = present and fresh["VCU_STATUS_1C"] and cp_adas.vl["VCU_STATUS_1C"]["ACCEL_PEDAL"] > 1.0  # percent
-      ret.cruiseState.enabled = present and fresh["VCU_STATUS_0E"] and cp_adas.vl["VCU_STATUS_0E"]["CRUISE_ENABLED"] == 1
+      ret.cruiseState.enabled = (present and fresh["VCU_STATUS_0E"] and fresh["VCU_STATUS_1C"] and
+                                 cp_adas.vl["VCU_STATUS_0E"]["CRUISE_ENABLED"] == 1)
       # todo tgf 12/10/26: copy-forward source for dev injection
       self.msg_asdm = dict(cp_adas.vl["ASDM"]) if fresh["ASDM"] else {}
       self.asdm_received = self.flexray_frame_age["ASDM"] == 0

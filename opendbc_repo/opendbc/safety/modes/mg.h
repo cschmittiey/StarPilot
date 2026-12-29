@@ -133,7 +133,10 @@ static safety_config mg_init(uint16_t param) {
     {.msg = {{0x1b6, 0, 8, .frequency = 50U,  .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // EHBS_HSC2_FrP00 (brake pedal)
   };
 
-  return BUILD_SAFETY_CFG(mg_rx_checks, MG_TX_MSGS);
+  safety_config ret;
+  SET_RX_CHECKS(mg_rx_checks, ret);
+  SET_TX_MSGS(MG_TX_MSGS, ret);
+  return ret;
 }
 
 const safety_hooks mg_hooks = {

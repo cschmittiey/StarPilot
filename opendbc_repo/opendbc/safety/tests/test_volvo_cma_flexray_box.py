@@ -3,9 +3,9 @@
 Volvo CMA/SPA with the FlexRay box on bus 1 (safetyParam 16, VOLVO_FLAG_FLEXRAY_BOX).
 Modes: opendbc/safety/modes/volvo_cma.h with the car-agnostic opendbc/safety/modes/flexray_box.h.
 
-Bus 1 carries no front_1 frames. Cruise comes from forwarded FlexRay frame 14 while the FlexRay box's
-heartbeat is fresh; the comma may send the host heartbeat, a limited set of FlexRay box commands and the
-ASDM accel request (bounded, only with controls allowed).
+Bus 1 carries no front_1 frames. Cruise and the gas pedal come from forwarded FlexRay frames 14 and
+28 while both and the FlexRay box's heartbeat are fresh; the comma may send the host heartbeat, a limited set of FlexRay box commands and the
+ASDM accel request (bounded, only with controls allowed and no gas).
 Companion to: opendbc/car/flexray_box.py, opendbc/car/volvo/carstate.py.
 """
 import unittest
@@ -21,7 +21,7 @@ from opendbc.safety.tests.libsafety import libsafety_py
 FLEXRAY_BOX_BUS = 1
 ASDM = 0x0A
 HEARTBEAT_MAX_AGE_US = 2500000  # FLEXRAY_BOX_HEARTBEAT_MAX_AGE_US
-CRUISE_MAX_AGE_US = 250000      # VOLVO_FLEXRAY_BOX_CRUISE_MAX_AGE_US
+FRAME_MAX_AGE_US = 250000       # VOLVO_FLEXRAY_BOX_FRAME_MAX_AGE_US
 ACCEL_MIN, ACCEL_MAX = -448, 256  # VOLVO_ASDM_ACCEL_MIN/MAX
 # exactly what FlexRayBoxSession sends; GET_STATUS and CHANNEL_UNCONFIGURE stay offroad tools
 ALLOWED_CMDS = (fb.CMD_INJECTOR_ENABLE, fb.CMD_CHANNEL_CONFIGURE, fb.CMD_SUBSCRIBE, fb.CMD_GET_INVENTORY, fb.CMD_SET_DATA_RATE)
@@ -60,15 +60,24 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
     self.counter += 1
 
   def _cruise(self, enabled, source=fb.SRC_ECU, frame_id=14, cycle=0, tag=fb.FWD_TAG_SINGLE, length=32):
+    self._rx(*self._cruise_msg(enabled, source, frame_id, cycle, tag, length))
+
+  def _cruise_msg(self, enabled=True, source=fb.SRC_ECU, frame_id=14, cycle=0, tag=fb.FWD_TAG_SINGLE, length=32):
     data = self.flexray.make_can_msg('VCU_STATUS_0E', FLEXRAY_BOX_BUS, {'CRUISE_ENABLED': int(enabled)})[1]
-    self._rx(fb.forward_id(source, frame_id, cycle, tag), data[:length])
+    return fb.forward_id(source, frame_id, cycle, tag), data[:length]
+
+  def _gas(self, percent=0., source=fb.SRC_ECU, frame_id=28, cycle=0, tag=fb.FWD_TAG_SINGLE, length=32, bus=FLEXRAY_BOX_BUS):
+    data = self.flexray.make_can_msg('VCU_STATUS_1C', FLEXRAY_BOX_BUS, {'ACCEL_PEDAL': percent})[1]
+    self._rx(fb.forward_id(source, frame_id, cycle, tag), data[:length], bus)
 
   def _speed(self):
     self._rx(0x60, self.mid.make_can_msg('SPEED', 0, {'SPEED': 3000})[1], bus=0)
 
   def _engage(self):
     self._heartbeat()
+    self._gas()
     self._cruise(False)
+    self._gas()
     self._cruise(True)
     self.assertTrue(self.safety.get_controls_allowed())
 
@@ -114,6 +123,7 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
   # ---- heartbeat ----
 
   def test_cruise_needs_heartbeat(self):
+    self._gas()
     self._cruise(True)
     self.assertFalse(self.safety.get_controls_allowed())
 
@@ -125,22 +135,26 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
     for data in (bytes(bad_crc), wrong_major, good[:7] + b'\x00' * 5, good[:6]):
       self.setUp()
       self._heartbeat(data)
+      self._gas()
       self._cruise(True)
       self.assertFalse(self.safety.get_controls_allowed(), data.hex())
 
   def test_heartbeat_on_other_bus_ignored(self):
     self._rx(fb.CANID_HEARTBEAT, fb.build_heartbeat(), bus=0)
+    self._gas()
     self._cruise(True)
     self.assertFalse(self.safety.get_controls_allowed())
 
   def test_heartbeat_expiry(self):
     self._heartbeat()
     self.now = HEARTBEAT_MAX_AGE_US
+    self._gas()
     self._cruise(True)
     self.assertTrue(self.safety.get_controls_allowed())
     self.setUp()
     self._heartbeat()
     self.now = HEARTBEAT_MAX_AGE_US + 1
+    self._gas()
     self._cruise(True)
     self.assertFalse(self.safety.get_controls_allowed())
 
@@ -148,8 +162,10 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
 
   def test_cruise_edges(self):
     self._engage()
+    self._gas()
     self._cruise(True)
     self.assertTrue(self.safety.get_controls_allowed())
+    self._gas()
     self._cruise(False)
     self.assertFalse(self.safety.get_controls_allowed())
 
@@ -158,6 +174,7 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
       for cycle in (0, 5, 63):
         self.setUp()
         self._heartbeat()
+        self._gas()
         self._cruise(True, source=source, cycle=cycle)
         self.assertTrue(self.safety.get_controls_allowed(), (source, cycle))
 
@@ -166,32 +183,54 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
                    {'length': 24}, {'length': 8}):
       self.setUp()
       self._heartbeat()
+      self._gas()
       self._cruise(True, **kwargs)
       self.assertFalse(self.safety.get_controls_allowed(), kwargs)
 
   def test_stale_cruise_frame_disengages_on_speed(self):
     self._engage()
-    self.now = CRUISE_MAX_AGE_US
+    self.now = FRAME_MAX_AGE_US
     self._heartbeat()
     self._speed()
     self.assertTrue(self.safety.get_controls_allowed())
-    self.now = CRUISE_MAX_AGE_US + 1
+    self.now = FRAME_MAX_AGE_US + 1
     self._speed()
     self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_stale_gas_frame_disengages_on_speed(self):
+    self._engage()
+    for t in range(0, FRAME_MAX_AGE_US + 1, 50000):
+      self.now = t
+      self._heartbeat()
+      self._rx(*self._cruise_msg())
+      self._speed()
+    self.assertTrue(self.safety.get_controls_allowed())
+    self.now = FRAME_MAX_AGE_US + 1
+    self._speed()
+    self.assertFalse(self.safety.get_controls_allowed())
+    # Cruise frames alone don't bring controls back
+    self._rx(*self._cruise_msg())
+    self.assertFalse(self.safety.get_controls_allowed())
+    self._gas()
+    self._rx(*self._cruise_msg())
+    self.assertTrue(self.safety.get_controls_allowed())
 
   def test_stale_heartbeat_disengages_on_speed(self):
     self._engage()
     for t in range(0, HEARTBEAT_MAX_AGE_US + 1, 100000):
       self.now = t
+      self._gas()
       self._cruise(True)
       self._speed()
     self.assertTrue(self.safety.get_controls_allowed())
     self.now = HEARTBEAT_MAX_AGE_US + 10000
+    self._gas()
     self._cruise(True)
     self._speed()
     self.assertFalse(self.safety.get_controls_allowed())
     # Back with cruise still on: a new rising edge, as the host sees it
     self._heartbeat()
+    self._gas()
     self._cruise(True)
     self.assertTrue(self.safety.get_controls_allowed())
 
@@ -201,6 +240,39 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
     self.safety.set_controls_allowed(True)
     self._speed()
     self.assertTrue(self.safety.get_controls_allowed())
+
+  # ---- gas pedal from FlexRay ----
+
+  def test_cruise_needs_gas_frame(self):
+    self._heartbeat()
+    self._rx(*self._cruise_msg())
+    self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_gas_threshold(self):
+    # ACCEL_PEDAL is 1/256 percent per count: exactly 1% is not pressed, as in carstate.py
+    self._engage()
+    for percent, pressed in ((0.5, False), (1.0, False), (1 + 1 / 256, True), (100., True), (0., False)):
+      self._gas(percent)
+      self.assertEqual(self.safety.get_gas_pressed_prev(), pressed, percent)
+      self.assertTrue(self.safety.get_controls_allowed())  # gas overrides, it doesn't disengage
+
+  def test_gas_ignores_other_frames(self):
+    for kwargs in ({'source': fb.SRC_INJECTED}, {'frame_id': 27}, {'tag': fb.FWD_TAG_SEGMENTED}, {'length': 24}, {'bus': 0}):
+      self.setUp()
+      self._gas(50., **kwargs)
+      self.assertFalse(self.safety.get_gas_pressed_prev(), kwargs)
+      self._heartbeat()
+      self._rx(*self._cruise_msg())
+      self.assertFalse(self.safety.get_controls_allowed(), kwargs)
+
+  def test_asdm_blocked_while_gas_pressed(self):
+    self._engage()
+    self.assertTrue(self._tx(ASDM, asdm(-100)))
+    self._gas(20.)
+    for raw in (-100, 0, 100):
+      self.assertFalse(self._tx(ASDM, asdm(raw)))
+    self._gas()
+    self.assertTrue(self._tx(ASDM, asdm(-100)))
 
   # ---- TX ----
 
@@ -225,7 +297,7 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
     self._engage()
     self.assertTrue(self._tx(ASDM, asdm(0)))
     self.assertFalse(self._tx(ASDM, asdm(0), bus=0))
-    self.now = CRUISE_MAX_AGE_US + 1
+    self.now = FRAME_MAX_AGE_US + 1
     self.safety.set_timer(self.now)
     self.assertFalse(self._tx(ASDM, asdm(0)))
 
