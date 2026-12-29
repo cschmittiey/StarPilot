@@ -77,7 +77,7 @@ BO_ 88 LCA: 8 XXX
  SG_ NEW_SIGNAL_6 : 60|4@1+ (1,0) [0|15] "" XXX
 
 BO_ 96 SPEED: 8 XXX
- SG_ SPEED : 6|15@0+ (1,0) [0|32767] "" XXX
+ SG_ SPEED : 6|15@0+ (0.00390625,0) [0|127.99609375] "m/s" XXX
  SG_ NEW_SIGNAL_1 : 7|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_2 : 23|12@0+ (1,0) [0|4095] "" XXX
  SG_ NEW_SIGNAL_4 : 24|1@0+ (1,0) [0|1] "" XXX
@@ -175,7 +175,8 @@ BO_ 151 LCA_6: 8 XXX
  SG_ NEW_SIGNAL_5 : 56|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 336 NEW_MSG_150: 8 XXX
- SG_ IGN_DRAFT : 5|2@0+ (1,0) [0|3] "" XXX
+ SG_ HYBRID_MODE : 3|1@0+ (1,0) [0|1] "" XXX
+ SG_ PURE_MODE : 4|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 1336 NEW_MSG_538: 8 XXX
  SG_ SWM_MULTIMEDIA_ACTIVITY : 22|1@0+ (1,0) [0|1] "" XXX
@@ -204,5 +205,7 @@ CM_ SG_ 105 ESC_ACTUATING "Goes to 1 in combination with ESC_ELIGIBLE when ESC i
 CM_ SG_ 105 ESC_ELIGIBLE "Goes to 1 on e.g. speed bump, but doesn't trigger any intervention";
 CM_ SG_ 144 LKA_ACTIVE "Lowest bit of the old BYTE_1_NIBBLE_HI. 1 during a stock Lane Keeping Aid intervention with LCA_3 LKA_STATE 31, 0 otherwise";
 CM_ SG_ 144 BYTE_1_BITS_5_7 "Upper three bits of the old BYTE_1_NIBBLE_HI. Bit 7 toggles every frame; bit 5 has never been seen set";
+CM_ SG_ 336 HYBRID_MODE "1 in Hybrid drive mode, 0 in Pure. Overlaps PURE_MODE for about a second when switching to Hybrid. Can also be 1 briefly at shutdown";
+CM_ SG_ 336 PURE_MODE "1 in Pure (EV) drive mode, 0 in Hybrid. Can be 0 while parked";
 VAL_ 22 HANDS_ON_WHEEL_ALERT_FLAGS 0 "LCA not active" 1 "Alert Active" 3 "Follow Timer";
 VAL_ 128 GEAR_POSITION 0 "Park" 1 "Reverse" 2 "Neutral" 3 "Drive" 4 "B-Mode";

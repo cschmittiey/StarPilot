@@ -26,9 +26,8 @@
 #define VOLVO_SPA_ECM_1               0x25U   // RX accelerator pedal position
 #define VOLVO_SPA_BUS1_CRUISE_CONTROL 0x349U  // RX cruise control state
 
-// SPEED (0x60) is raw counts in the DBC. Measured against GPS ground speed on two
-// harnesses: implied LSB 0.0039736 and 0.0039792 m/s.
-#define VOLVO_SPEED_TO_MS 0.003977f
+// Must match the SPEED scale in volvo_mid_1.dbc. The car copies this speed into its cruise set speed
+#define VOLVO_SPEED_TO_MS 0.00390625f  // 1/256
 
 // LCA_5_STEER is a signed 15-bit steering-wheel-angle command in 0.05596 deg/count.
 // Keep the absolute envelope aligned with the software controller's 540 deg limit.
@@ -148,7 +147,7 @@ static void volvo_cma_rx_hook(const CANPacket_t *msg) {
     // Vehicle speed from the main bus, matching carstate.py. The PT bus carries a
     // speed message too, but which car bus lands on PT is harness-dependent and its
     // scaling differs per PT DBC, so both sides read the main bus instead.
-    // DBC: SG_ SPEED : 6|15@0+ (1,0) - raw counts, scaled here
+    // DBC: SG_ SPEED : 6|15@0+ (0.00390625,0) "m/s"
     if (msg->addr == VOLVO_SPEED) {
       uint16_t speed_raw = ((msg->data[0] & 0x7FU) << 8) | msg->data[1];
       float speed = (float)speed_raw * VOLVO_SPEED_TO_MS;

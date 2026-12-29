@@ -14,6 +14,7 @@ import pathlib
 import re
 import unittest
 
+from opendbc.can.dbc import DBC
 from opendbc.car.volvo.interface import SAFETY_VOLVO
 from opendbc.car.volvo.values import VolvoSafetyFlags
 from opendbc.safety.tests.libsafety import libsafety_py
@@ -25,9 +26,6 @@ from opendbc.safety.tests.common import CANPackerSafety
 
 # Must match VOLVO_FLAG_C1 in opendbc/safety/modes/volvo_dispatch.h
 VOLVO_FLAG_C1 = VolvoSafetyFlags.C1.value
-
-# Must match VOLVO_SPEED_TO_MS in volvo_cma.h and SPEED_TO_MS in carstate.py
-VOLVO_SPEED_TO_MS = 0.003977
 
 # Bus layout (must match volvo_cma.h)
 VOLVO_MAIN_BUS = 0
@@ -91,7 +89,7 @@ class TestVolvoCMA(common.CarSafetyTest):
   # addr while openpilot has recently sent its replacement. There's no static
   # (always-blocked) blacklist for SPA, so test_fwd_hook (nothing sent yet) sees
   # every address forward normally. See the test_fwd_hook_* tests below.
-  STANDSTILL_THRESHOLD = 0.1  # m/s, matches volvo_cma.h
+  STANDSTILL_THRESHOLD = 25 / 256  # m/s, the largest SPEED value under the 0.1 m/s in volvo_cma.h
   GAS_PRESSED_THRESHOLD = 1.0  # percent
 
   SAFETY_PARAM = 0
@@ -129,9 +127,8 @@ class TestVolvoCMA(common.CarSafetyTest):
     return libsafety_py.make_CANPacket(address, bus, data)
 
   def _speed_msg(self, speed):
-    # Main-bus SPEED, the same message on both platforms. The DBC carries it as
-    # raw counts (factor 1) and volvo_cma.h applies VOLVO_SPEED_TO_MS, so convert here.
-    values = {"SPEED": round(speed / VOLVO_SPEED_TO_MS)}
+    # Main-bus SPEED, the same message on both platforms
+    values = {"SPEED": speed}
     return self.mid_packer.make_can_msg_safety("SPEED", VOLVO_MAIN_BUS, values)
 
   def _speed_msg_2(self, speed):
@@ -481,24 +478,13 @@ class TestVolvoCMA(common.CarSafetyTest):
       self._rx(self._user_gas_msg(gas))
       self.assertEqual(pressed, self.safety.get_gas_pressed_prev(), gas)
 
-  def test_speed_scale_self_consistent(self):
-    """
-    The main-bus SPEED LSB is written out in three places: volvo_cma.h, carstate.py
-    and this file. They must agree, or the panda and openpilot disagree about
-    vehicle speed. Parsed as text so this holds without importing either.
-    """
-    root = pathlib.Path(__file__).parents[3]
-    sources = {
-      "volvo_cma.h": (root / "opendbc/safety/modes/volvo_cma.h",
-                  r"#define\s+VOLVO_SPEED_TO_MS\s+([0-9.]+)f?"),
-      "carstate.py": (root / "opendbc/car/volvo/carstate.py",
-                      r"^SPEED_TO_MS\s*=\s*([0-9.]+)"),
-    }
-    for name, (path, pattern) in sources.items():
-      m = re.search(pattern, path.read_text(), re.MULTILINE)
-      assert m is not None, f"could not find the speed LSB in {name}"
-      self.assertEqual(float(m.group(1)), VOLVO_SPEED_TO_MS,
-                       f"{name} speed LSB disagrees with test_volvo_cma.py")
+  def test_speed_scale_matches_dbc(self):
+    """volvo_cma.h decodes SPEED by hand, so its LSB must match the DBC scale carstate.py reads through."""
+    header = pathlib.Path(__file__).parents[1] / "modes/volvo_cma.h"
+    m = re.search(r"#define\s+VOLVO_SPEED_TO_MS\s+([0-9.]+)f", header.read_text())
+    assert m is not None, "could not find the speed LSB in volvo_cma.h"
+    speed = next(msg for msg in DBC("volvo_mid_1").msgs.values() if msg.address == VOLVO_SPEED).sigs["SPEED"]
+    self.assertEqual(float(m.group(1)), speed.factor)
 
 
 class TestVolvoCMAIntegrity(unittest.TestCase):

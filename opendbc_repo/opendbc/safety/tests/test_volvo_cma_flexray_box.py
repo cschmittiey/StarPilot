@@ -71,7 +71,7 @@ class TestVolvoCMAFlexRayBox(unittest.TestCase):
     self._rx(fb.forward_id(source, frame_id, cycle, tag), data[:length], bus)
 
   def _speed(self):
-    self._rx(0x60, self.mid.make_can_msg('SPEED', 0, {'SPEED': 3000})[1], bus=0)
+    self._rx(0x60, self.mid.make_can_msg('SPEED', 0, {'SPEED': 12})[1], bus=0)
 
   def _engage(self):
     self._heartbeat()

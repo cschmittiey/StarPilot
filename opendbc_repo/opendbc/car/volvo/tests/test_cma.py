@@ -71,7 +71,7 @@ def sources(identity, cruise=True, *, frame=0):
   mid = CANPacker('volvo_mid_1')
   pt = CANPacker(DBC[CAR(identity)][Bus.pt])
   result = [mid.make_can_msg(name, bus, values) for name, bus, values in [
-    ('SPEED', 0, {'SPEED': 3000}), ('SPEED_2', 0, {}), ('GEAR_POSITION', 0, {'GEAR_POSITION': 3}),
+    ('SPEED', 0, {'SPEED': 12}), ('SPEED_2', 0, {}), ('GEAR_POSITION', 0, {'GEAR_POSITION': 3}),
     ('LCA', 0, {}), ('LCA_3', 0, {}), ('LCA_4', 0, {}),
     ('LCA_5', 0, {}), ('LCA_6', 0, {}), ('LCA_7', 0, {}),
     ('PSCM', 2, {}), ('DRIVER_INPUT', 2, {}), ('EGSM', 2, {}), ('SAS', 2, {}),

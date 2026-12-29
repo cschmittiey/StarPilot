@@ -9,7 +9,6 @@ from opendbc.car.volvo.values import CAR, DBC, FLEXRAY_BOX_BUS, VolvoC1PlatformC
 GearShifter = structs.CarState.GearShifter
 TransmissionType = structs.CarParams.TransmissionType
 
-SPEED_TO_MS = 0.003977 # Must match VOLVO_SPEED_TO_MS in opendbc/safety/modes/volvo_cma.h
 STEERING_PRESSED_THRESHOLD = 2
 FLEXRAY_FRAME_MAX_AGE = 25  # 250 ms without a forwarded FlexRay frame, matching VOLVO_FLEXRAY_BOX_FRAME_MAX_AGE_US
 RELAYED_MAIN = ('LCA', 'LCA_2', 'LCA_3', 'LCA_4', 'LCA_5')
@@ -81,7 +80,7 @@ class CarState(CarStateBase):
     cp_party = can_parsers[Bus.party]
 
     ret = structs.CarState()
-    ret.vEgoRaw = cp_main.vl["SPEED"]["SPEED"] * SPEED_TO_MS
+    ret.vEgoRaw = cp_main.vl["SPEED"]["SPEED"]
     ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
     ret.standstill = ret.vEgoRaw <= 0.1 # 0.1 m/s
     ret.brakePressed = cp_main.vl["LCA_2"]["BRAKE_PEDAL_PRESSED_B"] == 1

@@ -51,7 +51,7 @@ def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_
   pedal: None = no VCU_STATUS_1C frame, else the accelerator pedal position in percent.
   lamps: None = no LIGHTS frame, else (left, right) turn signal lamp state.
   asdm_step: forward ASDM every this many frames (its own clock, independent of the others).
-  speed: None = the default SPEED frame, else raw SPEED counts (m/s = counts * SPEED_TO_MS).
+  speed: None = the default SPEED frame, else the vehicle speed in m/s.
   set_speed: None = no cruise set speed frame, else the set speed in m/s.
   blindspot: None = no RADAR_INFO frame, else (left, right)."""
   result = [m for m in sources(identity, frame=frame) if m[2] != FLEXRAY_BOX_BUS]

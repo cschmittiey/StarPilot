@@ -8,7 +8,6 @@ from opendbc.safety.tests.libsafety import libsafety_py
 
 LCA_5 = 0x67
 SPEED = 23.5  # m/s, where both sessions were lost
-SPEED_TO_MS = 0.003977
 ANGLE_SCALE = 0.05596
 RACK_RATE = 0.2  # deg per 10 ms the simulated rack moves toward the command it follows
 REPLACED_TIMEOUT_FRAMES = 5  # volvo_cma.h hands LCA_5 back to stock after 50 ms
@@ -39,7 +38,7 @@ class Drive:
 
   def _incoming(self):
     msgs = [m for m in sources(self.identity, frame=self.frame) if m[0] not in (0x60, 0x16, LCA_5)]
-    msgs.append(self.mid.make_can_msg('SPEED', 0, {'SPEED': round(self.speed / SPEED_TO_MS)}))
+    msgs.append(self.mid.make_can_msg('SPEED', 0, {'SPEED': self.speed}))
     msgs.append(self.mid.make_can_msg('PSCM', 2, {'PSCM_ANGLE_SENSOR': self.wheel}))
     if self.frame % 2 == 0:
       msgs.append(self.mid.make_can_msg('LCA_5', 0, {}))
