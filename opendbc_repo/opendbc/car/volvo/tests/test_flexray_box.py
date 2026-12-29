@@ -12,7 +12,8 @@ from opendbc.car.volvo.discovery import NORMAL_BUS_LAYOUT
 from opendbc.car.volvo.interface import CarInterface
 from opendbc.car.volvo.tests.test_cma import CMA, packet, sources
 from opendbc.car.volvo.tests.test_selected_discovery import VIN, VolvoCan, discover
-from opendbc.car.volvo.values import CAR, FLEXRAY_BOX_BUS, CarControllerParams, VolvoFlags, VolvoSafetyFlags
+from opendbc.car.volvo.values import (CAR, FLEXRAY_BOX_BUS, FLEXRAY_RADAR_INFO_2_N4_PAYLOAD_ID, CarControllerParams, VolvoFlags,
+                                      VolvoSafetyFlags)
 from opendbc.safety.tests.libsafety import libsafety_py
 
 FLEXRAY = CANPacker('volvo_flexray_generated')
@@ -54,7 +55,7 @@ def flexray(name, values, cycle, source=fb.SRC_ECU):
 
 
 def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_frame=True, counter=None, blinker=None,
-                        pedal=0, lamps=None, asdm_step=2, speed=None, set_speed=None, blindspot=None, radar=True, radar_2=True):
+                        pedal=0, lamps=None, asdm_step=2, speed=None, set_speed=None, blindspot=None, radar=True, radar_2=True, radar_2_n4=None):
   """bus 0/2 as on any SPA car; bus 1 is the FlexRay box: a 10 Hz heartbeat and forwarded frames 14, 28, 10 and 20 at 50 Hz.
   blinker: None = no SWM frame, else 'left', 'right' or '' (SWM present, no indication).
   pedal: None = no VCU_STATUS_1C frame, else the accelerator pedal position in percent.
@@ -64,7 +65,8 @@ def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_
   set_speed: None = no cruise set speed frame, else the set speed in m/s.
   blindspot: None = both off, else (left, right).
   radar: forward RADAR_INFO, which is subscribed on every even cycle (100 Hz), not every fourth one.
-  radar_2: forward RADAR_INFO_2's cycle % 8 == 2 phase (25 Hz)."""
+  radar_2: forward RADAR_INFO_2's cycle % 8 == 2 phase (25 Hz).
+  radar_2_n4: None = no cycle % 4 == 1 phase of RADAR_INFO_2, else its payload (50 Hz)."""
   result = [m for m in sources(identity, frame=frame) if m[2] != FLEXRAY_BOX_BUS]
   if speed is not None:
     mid = CANPacker('volvo_mid_1')
@@ -82,6 +84,8 @@ def flexray_box_sources(identity, frame, *, cruise=True, heartbeat=True, cruise_
     result.append(flexray('RADAR_INFO', GENUINE_RADAR_INFO | sides, (frame * 2) % 64, source=fb.SRC_VEHICLE))
   if radar_2 and frame % 4 == 1:
     result.append(flexray('RADAR_INFO_2', GENUINE_RADAR_INFO_2, (frame * 2) % 64, source=fb.SRC_VEHICLE))  # cycle % 8 == 2
+  if radar_2_n4 is not None and frame % 2 == 0:
+    result.append((fb.forward_id(fb.SRC_VEHICLE, 32, (frame * 2) % 64 + 1), radar_2_n4, FLEXRAY_BOX_BUS))
   if frame % asdm_step == 0:
     result.append(flexray('ASDM', GENUINE_ASDM, (frame * 4) % 64))  # cycle % 4 == 0, as subscribed
   if frame % 2 == 0:
@@ -612,6 +616,24 @@ def test_radar_info_2_claims_a_lead_while_braking():
     assert vl['N8_I2_DISALLOW_CRUISE'] == 0
     # HAS_LEAD is byte 9 bit 5, the distance byte 12 low 2 bits and byte 13, DISALLOW_CRUISE byte 16 bit 3
     assert [data[i] for i in range(32) if i not in (9, 12, 13, 16)] == [genuine[i] for i in range(32) if i not in (9, 12, 13, 16)]
+
+
+def test_radar_info_2_phases_do_not_mix():
+  """Both phases arrive as frame 32: each payload must be built from its own phase, once per genuine frame"""
+  cp, ci = flexray_box_interface('POLESTAR_2', alpha=True)
+  lib = start_safety(cp)
+  genuine_n4 = bytes([0x99] * 32)
+  run(ci, lib, car_control(enabled=False), 40, speed=CRAWLING_SPEED, radar_2_n4=genuine_n4)
+  cc = car_control()
+  cc.longActive = True
+  cc.actuators.accel = -2.0
+  _, sent = run(ci, lib, cc, 20, start=40, speed=CRAWLING_SPEED, radar_2_n4=genuine_n4)
+  _, genuine_n8, _ = FLEXRAY.make_can_msg('RADAR_INFO_2', FLEXRAY_BOX_BUS, GENUINE_RADAR_INFO_2)
+  n8 = [m[1] for m in sent if m[0] == 32]
+  n4 = [m[1] for m in sent if m[0] == FLEXRAY_RADAR_INFO_2_N4_PAYLOAD_ID]
+  assert (len(n8), len(n4)) == (5, 10)
+  assert all(data[:9] == genuine_n8[:9] and data[17:] == genuine_n8[17:] for data in n8)
+  assert all(data[:18] == genuine_n4[:18] for data in n4)
 
 
 def test_radar_info_2_left_alone_unless_braking():

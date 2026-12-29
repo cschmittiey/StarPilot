@@ -28,6 +28,7 @@ class VolvoFlags(IntFlag):
 
 
 FLEXRAY_BOX_BUS = 1
+FLEXRAY_N4_BUS = 101  # not a real bus: keeps RADAR_INFO_2's cycle % 4 == 1 frames out of the shared parser
 FLEXRAY_ASDM = 10
 FLEXRAY_ASDM_TRIGGER = 8  # vehicle side, the last frame before ASDM in every cycle (slot 9 is empty)
 FLEXRAY_VCU_STATUS_0E = 14
@@ -52,7 +53,7 @@ FLEXRAY_BOX_CONFIG = FlexRayBoxConfig(
     FlexRayRoute(FLEXRAY_CRUISE, cycle_mask=0x03, cycle_base=3),
     # RADAR_INFO_2 is muxed 4 and 8: (cycle % 8 == 2, 25 Hz); (cycle % 4 == 1, 50 Hz)
     FlexRayRoute(FLEXRAY_RADAR_INFO_2, cycle_mask=0x07, cycle_base=2, source=SRC_VEHICLE),
-    FlexRayRoute(FLEXRAY_RADAR_INFO_2, cycle_mask=0x03, cycle_base=1, source=SRC_VEHICLE),
+    FlexRayRoute(FLEXRAY_RADAR_INFO_2, cycle_mask=0x03, cycle_base=1, source=SRC_VEHICLE, alias_bus=FLEXRAY_N4_BUS),
   ),
   channels=(
     InjectionChannel(FLEXRAY_ASDM, FLEXRAY_ASDM_TRIGGER, source_mask=SOURCE_MASK_FR2, direction=DIRECTION_TO_FR1, cycle_mask=0x03, cycle_base=0,
