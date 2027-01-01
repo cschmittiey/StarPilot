@@ -3670,6 +3670,12 @@ public:
 
   inline  ::uint8_t getPreapFollowDial() const;
 
+  inline bool getLeftSignalLamp() const;
+
+  inline bool getRightSignalLamp() const;
+
+  inline bool getSignalLampsValid() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -3860,6 +3866,15 @@ public:
 
   inline  ::uint8_t getPreapFollowDial();
   inline void setPreapFollowDial( ::uint8_t value);
+
+  inline bool getLeftSignalLamp();
+  inline void setLeftSignalLamp(bool value);
+
+  inline bool getRightSignalLamp();
+  inline void setRightSignalLamp(bool value);
+
+  inline bool getSignalLampsValid();
+  inline void setSignalLampsValid(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -18644,6 +18659,48 @@ inline  ::uint8_t StarPilotCarState::Builder::getPreapFollowDial() {
 inline void StarPilotCarState::Builder::setPreapFollowDial( ::uint8_t value) {
   _builder.setDataField< ::uint8_t>(
       ::capnp::bounded<11>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarState::Reader::getLeftSignalLamp() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<96>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotCarState::Builder::getLeftSignalLamp() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<96>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotCarState::Builder::setLeftSignalLamp(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<96>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarState::Reader::getRightSignalLamp() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<97>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotCarState::Builder::getRightSignalLamp() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<97>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotCarState::Builder::setRightSignalLamp(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<97>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarState::Reader::getSignalLampsValid() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<98>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotCarState::Builder::getSignalLampsValid() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<98>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotCarState::Builder::setSignalLampsValid(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<98>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::uint16_t StarPilotCarState::ToyotaCruise::Reader::getVersion() const {
