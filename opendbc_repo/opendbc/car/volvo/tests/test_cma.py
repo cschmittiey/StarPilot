@@ -182,6 +182,16 @@ def test_all_final_params_and_angle_factory(identity, alpha, release):
   assert isinstance(create_lateral_controller(cp, ci, .01, mode='stock'), LatControlAngle)
 
 
+@pytest.mark.parametrize('identity', CAR)
+def test_bev_platforms_report_direct_transmission(identity):
+  cp, _ = interface(identity)
+  expected = structs.CarParams.TransmissionType.direct if identity in (CAR.POLESTAR_2, CAR.VOLVO_XC40_RECHARGE) else None
+  if expected is None:
+    assert cp.transmissionType != structs.CarParams.TransmissionType.direct
+  else:
+    assert cp.transmissionType == expected
+
+
 @pytest.mark.parametrize('identity', PARAMS)
 def test_all_captures_identify_through_real_eliminator(identity):
   for capture in FINGERPRINTS[CAR(identity)]:

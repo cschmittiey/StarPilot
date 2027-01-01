@@ -82,4 +82,7 @@ class CarInterface(CarInterfaceBase):
     ret.pcmCruise = True
     if c1:
       ret.transmissionType = TransmissionType.automatic
+    elif not eucd and candidate in (CAR.POLESTAR_2, CAR.VOLVO_XC40_RECHARGE):
+      # BEV SPA platforms have a direct drive; StarPilot uses direct to pick EV acceleration curves.
+      ret.transmissionType = TransmissionType.direct
     return ret
