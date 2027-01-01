@@ -4,11 +4,13 @@ from unittest import mock
 
 import pytest
 
-from opendbc.car import car_helpers, fw_versions
+from opendbc.car import Bus, car_helpers, fw_versions
 from opendbc.car.can_definitions import CanData
-from opendbc.car.flexray_box import CANID_HEARTBEAT, build_heartbeat
+from opendbc.car.flexray_box import CANID_HEARTBEAT, HEARTBEAT_LEN, build_heartbeat
+from opendbc.car.volvo.discovery import NORMAL_BUS_LAYOUT
+from opendbc.car.volvo.fingerprints import FINGERPRINTS
 from opendbc.car.volvo.interface import CarInterface
-from opendbc.car.volvo.values import CAR, VolvoFlags, VolvoSafetyFlags, VolvoSPAPlatformConfig
+from opendbc.car.volvo.values import CAR, FLEXRAY_BOX_BUS, VolvoFlags, VolvoSafetyFlags, VolvoSPAPlatformConfig
 
 VIN = 'YV1ZWA8U0R1000001'
 V60_ENGINE = b'31361041 AJ\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
@@ -180,3 +182,92 @@ def test_without_the_selection_scope_an_asleep_car_falls_into_the_obd_scan():
     car_helpers.get_car(peer.recv, peer.send, callbacks.append, False, False, forced_candidate=CAR.VOLVO_S60_RECHARGE)
   assert True in callbacks
   assert any(frame.src == 1 for frame in peer.sent)
+
+
+# ---- automatic fingerprinting (no forced candidate) ----
+
+class AutoFlexRayCan(VolvoCan):
+  """An awake Polestar 2 on the normal pins. With flexray_box, its heartbeat is on the OBD pins instead of
+  the front_1 CAN traffic on bus 1; without (legacy CAN harness), bus 1 carries the normal front_1 layout."""
+  def __init__(self, identity, *, flexray_box):
+    super().__init__()
+    self.identity = identity
+    self.flexray_box = flexray_box
+    self.obd = False
+    self.reads = 0
+    self.normal_frames = []
+    for address, size in FINGERPRINTS[CAR(identity)][0].items():
+      if address >= 0x800 or address in (0x7df, 0x7e0, 0x7e8) or size == 0:
+        continue
+      if flexray_box and (FLEXRAY_BOX_BUS, address) in NORMAL_BUS_LAYOUT:
+        continue  # the box replaces the front_1 CAN traffic on bus 1
+      if (0, address) in NORMAL_BUS_LAYOUT or (2, address) in NORMAL_BUS_LAYOUT:
+        # The SPA mid bus is mirrored on bus 0 and bus 2
+        self.normal_frames += [CanData(address, bytes(size), bus) for bus in (0, 2)]
+      elif (1, address) in NORMAL_BUS_LAYOUT:
+        self.normal_frames.append(CanData(address, bytes(size), 1))
+      else:
+        self.normal_frames.append(CanData(address, bytes(size), 0))
+    if not flexray_box:
+      for (bus, address), size in NORMAL_BUS_LAYOUT.items():
+        if bus == FLEXRAY_BOX_BUS and not any(f.src == bus and f.address == address for f in self.normal_frames):
+          self.normal_frames.append(CanData(address, bytes(size), bus))
+
+  def set_obd(self, enabled):
+    self.obd = enabled
+
+  def recv(self, wait_for_one=False):
+    packets = super().recv(wait_for_one)
+    frames = [f for f in self.normal_frames if f.src != FLEXRAY_BOX_BUS]
+    if self.obd:
+      if self.flexray_box:
+        frames.append(CanData(CANID_HEARTBEAT, build_heartbeat(self.reads, comma_alive=False), FLEXRAY_BOX_BUS))
+    else:
+      frames += [f for f in self.normal_frames if f.src == FLEXRAY_BOX_BUS]
+    self.reads += 1
+    packets[0].extend(frames)
+    return packets
+
+
+def discover_auto(peer, *, cached=None):
+  callbacks = []
+
+  def set_obd_multiplexing(enabled):
+    callbacks.append(enabled)
+    peer.set_obd(enabled)
+
+  with mock.patch.dict(car_helpers.os.environ, {'FINGERPRINT': '', 'SKIP_FW_QUERY': '', 'DISABLE_FW_CACHE': ''}), \
+       mock.patch.object(car_helpers.time, 'monotonic', side_effect=lambda: peer.clock), \
+       mock.patch.object(car_helpers.time, 'sleep', side_effect=lambda seconds: setattr(peer, 'clock', peer.clock + seconds)), \
+       mock.patch.object(car_helpers, 'get_present_ecus', return_value=set()), \
+       mock.patch.object(car_helpers, 'get_fw_versions_ordered', return_value=[]):
+    ci = car_helpers.get_car(peer.recv, peer.send, set_obd_multiplexing, False, False, cached, forced_candidate=None)
+  return ci, callbacks
+
+
+@pytest.mark.parametrize('flexray_box', (True, False), ids=('flexray_box', 'legacy_can_harness'))
+def test_auto_fingerprint_detects_box_and_legacy_harness(flexray_box):
+  peer = AutoFlexRayCan('POLESTAR_2', flexray_box=flexray_box)
+  ci, callbacks = discover_auto(peer)
+  assert ci.CP.carFingerprint == CAR.POLESTAR_2
+  assert ci.CP.fingerprintSource == car_helpers.CarParams.FingerprintSource.can
+  assert bool(ci.CP.flags & VolvoFlags.FLEXRAY_BOX) == flexray_box
+  assert ci.CP.safetyConfigs[0].safetyParam == (VolvoSafetyFlags.FLEXRAY_BOX if flexray_box else 0)
+  assert (Bus.adas in ci.can_parsers) == flexray_box and (Bus.pt in ci.can_parsers) != flexray_box
+  assert callbacks[-1] is flexray_box
+  assert not any(frame.src == FLEXRAY_BOX_BUS for frame in peer.sent)
+  if not flexray_box:
+    assert True not in callbacks  # the legacy normal harness never switches to the OBD pins
+
+
+@pytest.mark.parametrize('flexray_box', (True, False), ids=('flexray_box', 'legacy_can_harness'))
+def test_cached_auto_fingerprint_still_detects_the_box(flexray_box):
+  cached = CarInterface.get_non_essential_params(CAR.POLESTAR_2)
+  cached.carVin = VIN
+  cached.carFw = [{'ecu': 'engine', 'address': 0x7E0, 'fwVersion': b'S60', 'brand': 'volvo', 'bus': 0}]
+  peer = AutoFlexRayCan('POLESTAR_2', flexray_box=flexray_box)
+  ci, callbacks = discover_auto(peer, cached=cached)
+  assert ci.CP.carFingerprint == CAR.POLESTAR_2
+  assert bool(ci.CP.flags & VolvoFlags.FLEXRAY_BOX) == flexray_box
+  assert ci.CP.safetyConfigs[0].safetyParam == (VolvoSafetyFlags.FLEXRAY_BOX if flexray_box else 0)
+  assert callbacks[-1] is flexray_box

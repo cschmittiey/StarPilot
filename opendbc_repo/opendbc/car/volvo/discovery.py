@@ -16,6 +16,17 @@ def normal_bus_topology(fingerprint):
              for (bus, address), size in NORMAL_BUS_LAYOUT.items())
 
 
+def spa_normal_bus0_topology(fingerprint):
+  """The SPA mid-bus half of NORMAL_BUS_LAYOUT (bus 0/2). Still present when the FlexRay box is on the OBD pins."""
+  return all(fingerprint.get(bus, {}).get(address) == size
+             for (bus, address), size in NORMAL_BUS_LAYOUT.items() if bus != FLEXRAY_BOX_BUS)
+
+
+def mark_flexray_box_seen(fingerprint):
+  """Record the heartbeat the OBD-pin probe saw so interface params detect the box in the auto fingerprint path."""
+  fingerprint.setdefault(FLEXRAY_BOX_BUS, {})[CANID_HEARTBEAT] = HEARTBEAT_LEN
+
+
 FLEXRAY_BOX_PROBE_S = 0.3
 
 

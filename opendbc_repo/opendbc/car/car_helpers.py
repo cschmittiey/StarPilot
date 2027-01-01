@@ -18,7 +18,10 @@ from opendbc.car.ford.discovery import (LIGHTNING_EPS_ADDRESS, essential_ecu_cou
                                        normal_bus0_selection as ford_normal_bus0_selection,
                                        normal_bus0_queries as ford_normal_bus0_queries, normal_bus_query_brand)
 from opendbc.car.volvo.discovery import (probe_flexray_box as volvo_probe_flexray_box,
-                                       normal_bus_topology as volvo_normal_bus_topology, v60_bus_topology as volvo_v60_bus_topology)
+                                       normal_bus_topology as volvo_normal_bus_topology,
+                                       spa_normal_bus0_topology as volvo_spa_normal_bus0_topology,
+                                       mark_flexray_box_seen as volvo_mark_flexray_box_seen,
+                                       v60_bus_topology as volvo_v60_bus_topology)
 from opendbc.car.volvo.values import CAR as VOLVO, VolvoSPAPlatformConfig
 from opendbc.car.hyundai.discovery import kona_electric_se_candidate, kona_ev_non_scc_candidate, normal_bus_topology
 from opendbc.car.hyundai.values import CAR as HYUNDAI
@@ -151,6 +154,8 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
   ecu_rx_addrs = set()
 
   normal_bus_packets = []
+  volvo_flexray_box = False
+  volvo_flexray_box_probed = False
 
   def observe_normal_bus(**kwargs):
     packets = can_recv(**kwargs)
@@ -165,14 +170,27 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
       vin_rx_addr, vin_rx_bus, vin = -1, -1, cached_params.carVin
       car_fw = list(cached_params.carFw)
       cached = True
+      # The cached CarParams never stores the live FlexRay box flag; a SPA Volvo may have the box on the OBD pins.
+      cached_candidate = getattr(cached_params, 'carFingerprint', None)
+      if cached_candidate in interface_names['volvo'] and isinstance(VOLVO(cached_candidate).config, VolvoSPAPlatformConfig):
+        volvo_flexray_box_probed = True
+        volvo_flexray_box = volvo_probe_flexray_box(can_recv, set_obd_multiplexing)
     else:
       carlog.warning("Getting VIN & FW versions")
       volvo_v60 = False
 
       def volvo_probe(fp):
-        nonlocal volvo_v60
+        nonlocal volvo_v60, volvo_flexray_box, volvo_flexray_box_probed
         volvo_v60 = volvo_v60_bus_topology(fp)
-        return volvo_normal_bus_topology(fp) or volvo_v60
+        if volvo_normal_bus_topology(fp) or volvo_v60:
+          return True
+        # A SPA Volvo with the FlexRay box (rev1) has the box on the CAN3/OBD pins instead of the
+        # front_1 CAN traffic on bus 1; bus 0/2 still carry the SPA mid-bus layout. Probe the OBD
+        # pins listen-only for a heartbeat before falling into the all-brand OBD sweep.
+        if volvo_spa_normal_bus0_topology(fp):
+          volvo_flexray_box_probed = True
+          volvo_flexray_box = volvo_probe_flexray_box(can_recv, set_obd_multiplexing)
+        return volvo_flexray_box
 
       full_scan = False
       retried_lightning_eps = False
@@ -232,7 +250,8 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
           ('subaru' if subaru_normal_bus_topology(normal_bus_packets) else None) or
           ('volkswagen' if known_vw_golf and golf_normal_bus_topology(normal_bus_packets) else None)) is not None:
 
-        set_obd_multiplexing(False)
+        if not volvo_flexray_box:
+          set_obd_multiplexing(False)
         warmup_remaining = 0.1 - (time.monotonic() - start_time)
         if warmup_remaining > 0:
           time.sleep(warmup_remaining)
@@ -293,9 +312,11 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
     vin = VIN_UNKNOWN
   carlog.warning("VIN %s", vin)
 
-  # disable OBD multiplexing for CAN fingerprinting and potential ECU knockouts, unless a selected SPA Volvo has
+  # disable OBD multiplexing for CAN fingerprinting and potential ECU knockouts, unless a SPA Volvo has
   # its FlexRay box (rev1) on the OBD CAN pins: listen-only, see volvo/discovery.py
-  if not (probe_volvo_flexray_box and volvo_probe_flexray_box(can_recv, set_obd_multiplexing)):
+  if probe_volvo_flexray_box and not volvo_flexray_box_probed:
+    volvo_flexray_box = volvo_probe_flexray_box(can_recv, set_obd_multiplexing)
+  if not volvo_flexray_box:
     set_obd_multiplexing(False)
 
   fw_query_time = time.monotonic() - start_time
@@ -305,6 +326,8 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
   can_recv()
   camera_cruise_messages: set[bytes] = set()
   car_fingerprint, finger = can_fingerprint(can_recv, vin=vin, camera_cruise_messages=camera_cruise_messages)
+  if volvo_flexray_box:
+    volvo_mark_flexray_box_seen(finger)
 
   # A cold-waking Ford can miss the passive probe (and the OBD mux scan can storm CAN2) or have ECUs still waking;
   # with live Ford traffic now confirmed and the mux off, retry the Ford query once on the normal bus.
