@@ -112,6 +112,12 @@ Params::~Params() {
   if (future.valid()) {
     future.wait();
   }
+  // putNonBlocking can enqueue an item after the async writer's last try_pop(); drain any
+  // leftover synchronously before destruction instead of aborting on the assert below.
+  std::pair<std::string, std::string> p;
+  while (queue.try_pop(p, 0)) {
+    put(p.first, p.second);
+  }
   assert(queue.empty());
 }
 
